@@ -26,6 +26,8 @@ dashboard password when PostgreSQL is unavailable.
 
 ## Recommended live hosting
 
+Source repository: [niteshctz25/StockAgent](https://github.com/niteshctz25/StockAgent).
+
 Use GitHub as the source repository, Streamlit Community Cloud to run the
 Streamlit app, and a managed PostgreSQL provider such as Neon for the database.
 The app uses standard PostgreSQL connections, so the database provider can be

@@ -122,25 +122,19 @@ Preserve these architectural constraints:
 
 ## 2.1 GitHub publication handoff
 
-- The local project has been initialized as a Git repository on `main`.
+- Public repository: `https://github.com/niteshctz25/StockAgent`.
+- The local project is on `main`, tracking `origin/main`.
 - Initial source commit: `54b2cf6` (`Prepare StockAgent public release`).
+- Remote `main` was verified against local `HEAD` after the push.
 - `.gitignore` was verified to exclude `.env`, `.streamlit/secrets.toml`,
   `.venv.blocked`, and generated `qa_*.png` screenshots. Only the safe
   `.env.example` template is included; the real `.env` was not read.
-- The user previously approved a public repository named
-  `niteshctz25/StockAgent`. No GitHub repository, remote, or push exists yet.
-- After the user approved proceeding, Chrome detected active input on two
-  attempts to open the new-repository page. The user suggested the GitHub
-  application; the available GitHub shortcut opened another Chrome window,
-  where active input interrupted two attempts as well. This is a Chrome app,
-  not a separate GitHub Desktop window. Browser actions were stopped rather
-  than bypassing the interruptions. Wait until the user is finished with
-  Chrome, then re-observe and resume repository creation and push. If GitHub
-  asks for authentication, the user must enter it directly; do not request
-  credentials in chat.
-- After publication, deploy on Streamlit Community Cloud and place
-  `DATABASE_URL` only in its Secrets settings. Verify database initialization,
-  registration, sign-in, and user isolation before calling the service live.
+- The repository was created as public and pushed through the signed-in GitHub
+  UI and configured Git credential helper. No password or token was requested
+  in chat.
+- Next: deploy on Streamlit Community Cloud and place `DATABASE_URL` only in
+  its Secrets settings. Verify database initialization, registration, sign-in,
+  and user isolation before calling the service live.
 
 ## 3. Target authentication page
 

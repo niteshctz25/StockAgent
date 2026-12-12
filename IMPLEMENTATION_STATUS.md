@@ -28,8 +28,12 @@ This file is the project handoff record. Update it after every implementation se
 ### Completed
 
 - Initialized a local Git repository on `main` in preparation for the requested
-  public release and created commit `54b2cf6` (`Prepare StockAgent public
-  release`). The approved target remains `niteshctz25/StockAgent`.
+  public release and created source commit `54b2cf6` (`Prepare StockAgent
+  public release`).
+- Created the public GitHub repository
+  `https://github.com/niteshctz25/StockAgent`, configured it as `origin`, and
+  pushed `main`. Remote `main` was verified against local `HEAD` after the
+  push. The real `.env` was not read or included.
 - Verified `.env`, Streamlit secrets, the blocked local environment, and QA
   screenshots are excluded by `.gitignore`. Only `.env.example` is staged as
   configuration guidance; the real `.env` was not read or added.
@@ -37,14 +41,12 @@ This file is the project handoff record. Update it after every implementation se
 - The first browser-QA attempt could not connect because the temporary app
   server was not running. Started the QA server, confirmed HTTP 200, reran the
   browser checks successfully, and stopped the temporary server.
-- No GitHub repository, remote, or push has been created. After the user
-  approved proceeding, Chrome detected active input on two attempts to open
-  the new-repository page. The user suggested the GitHub application; the
-  available GitHub shortcut opened another Chrome window, where active input
-  interrupted two attempts as well. Browser actions were stopped rather than
-  bypassing the interruptions. No password or token was requested.
-- `git status --short --branch` confirmed a clean `main` branch; `git remote -v`
-  confirmed there is no remote.
+- Earlier attempts were interrupted by active Chrome use. On the user's
+  follow-up request, repository creation and push completed through the signed-in
+  GitHub UI and existing Git credential helper. No password or token was
+  requested in chat.
+- `git status --short --branch` confirmed a clean `main` tracking
+  `origin/main`.
 
 ### QA
 
@@ -60,20 +62,21 @@ This file is the project handoff record. Update it after every implementation se
 - `git check-ignore -v .env .streamlit/secrets.toml .venv.blocked qa_login.png
   qa_login_create_account.png qa_dashboard.png` — confirmed all six paths are
   ignored.
+- `git push --set-upstream origin main` — passed; created remote branch
+  `main`.
+- `git ls-remote origin refs/heads/main` — matched local `HEAD` at
+  `14129d3392164a38517a290fe816b08491329432`.
 - The temporary Streamlit QA server was stopped after testing.
 
 ### Unresolved and next step
 
-- Public GitHub publication is still pending. First wait until the user is
-  finished with Chrome; then re-observe its current state, create the
-  previously approved public `niteshctz25/StockAgent` repository, set the
-  remote, and push commit `54b2cf6`. The available GitHub shortcut is a Chrome
-  app, not a separate GitHub Desktop window. If GitHub requires authentication,
-  let the user complete it directly; never request credentials in chat.
-- After publication, deploy through Streamlit Community Cloud, add the
-  PostgreSQL URL only in host-managed Secrets, and test schema initialization,
-  registration, sign-in, and user isolation. No cloud or live database test
-  has been performed.
+- GitHub publication is complete at
+  `https://github.com/niteshctz25/StockAgent`; the repository is public and
+  `main` is pushed.
+- Next: deploy through Streamlit Community Cloud, add the PostgreSQL URL only
+  in host-managed Secrets, and test schema initialization, registration,
+  sign-in, and user isolation. No cloud deployment or live database test has
+  been performed.
 
 ## 2026-12-12 Login implementation, QA, and hosting target
 

@@ -19,10 +19,9 @@ architecture, security, QA, or known gaps change. Update the design sections
 when the UI/design changes, and keep this index current when the backup contents
 change.
 
-Latest handoff: local `main` contains commit `54b2cf6`; the previously approved
-public GitHub repository and push are still pending because Chrome detected
-active user input, including in the GitHub Chrome app window. Final Python
-compilation and login browser QA passed; see
+Latest handoff: the public source repository is
+`https://github.com/niteshctz25/StockAgent`; `main` is pushed and verified.
+Final Python compilation and login browser QA passed; see
 `DESIGN_AND_IMPLEMENTATION.md` for exact commands and current blockers.
 
 ## Current root sources
