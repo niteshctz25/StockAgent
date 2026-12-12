@@ -38,10 +38,11 @@ This file is the project handoff record. Update it after every implementation se
   server was not running. Started the QA server, confirmed HTTP 200, reran the
   browser checks successfully, and stopped the temporary server.
 - No GitHub repository, remote, or push has been created. After the user
-  approved proceeding, GitHub detected active Chrome input twice when opening
-  the new-repository page, including once after re-observing. Browser actions
-  were stopped rather than bypassing the interruption. No password or token
-  was requested.
+  approved proceeding, Chrome detected active input on two attempts to open
+  the new-repository page. The user suggested the GitHub application; the
+  available GitHub shortcut opened another Chrome window, where active input
+  interrupted two attempts as well. Browser actions were stopped rather than
+  bypassing the interruptions. No password or token was requested.
 - `git status --short --branch` confirmed a clean `main` branch; `git remote -v`
   confirmed there is no remote.
 
@@ -66,8 +67,9 @@ This file is the project handoff record. Update it after every implementation se
 - Public GitHub publication is still pending. First wait until the user is
   finished with Chrome; then re-observe its current state, create the
   previously approved public `niteshctz25/StockAgent` repository, set the
-  remote, and push commit `54b2cf6`. If GitHub requires authentication, let the
-  user complete it directly; never request credentials in chat.
+  remote, and push commit `54b2cf6`. The available GitHub shortcut is a Chrome
+  app, not a separate GitHub Desktop window. If GitHub requires authentication,
+  let the user complete it directly; never request credentials in chat.
 - After publication, deploy through Streamlit Community Cloud, add the
   PostgreSQL URL only in host-managed Secrets, and test schema initialization,
   registration, sign-in, and user isolation. No cloud or live database test

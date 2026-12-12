@@ -129,12 +129,15 @@ Preserve these architectural constraints:
   `.env.example` template is included; the real `.env` was not read.
 - The user previously approved a public repository named
   `niteshctz25/StockAgent`. No GitHub repository, remote, or push exists yet.
-- After the user approved proceeding, GitHub detected active Chrome input twice
-  when opening the new-repository page, including once after re-observing.
-  Browser actions were stopped rather than bypassing the interruption. Wait
-  until the user is finished with Chrome, then re-observe and resume the
-  repository creation and push. If GitHub asks for authentication, the user
-  must enter it directly; do not request credentials in chat.
+- After the user approved proceeding, Chrome detected active input on two
+  attempts to open the new-repository page. The user suggested the GitHub
+  application; the available GitHub shortcut opened another Chrome window,
+  where active input interrupted two attempts as well. This is a Chrome app,
+  not a separate GitHub Desktop window. Browser actions were stopped rather
+  than bypassing the interruptions. Wait until the user is finished with
+  Chrome, then re-observe and resume repository creation and push. If GitHub
+  asks for authentication, the user must enter it directly; do not request
+  credentials in chat.
 - After publication, deploy on Streamlit Community Cloud and place
   `DATABASE_URL` only in its Secrets settings. Verify database initialization,
   registration, sign-in, and user isolation before calling the service live.
