@@ -21,7 +21,10 @@ change.
 
 Latest handoff: the public source repository is
 `https://github.com/niteshctz25/StockAgent`; `main` is pushed and verified.
-Final Python compilation and login browser QA passed; see
+Local StockAgent QA passed, including three market-helper regression checks.
+The local server is running at `http://127.0.0.1:8503` without database or
+Groww credentials; the PostgreSQL login error is expected, and personal
+holdings were not accessed. See
 `DESIGN_AND_IMPLEMENTATION.md` for exact commands and current blockers.
 
 ## Current root sources
@@ -31,5 +34,6 @@ Final Python compilation and login browser QA passed; see
 - Database access: `../database.py`
 - PostgreSQL schema: `../schema.sql`
 - Browser QA script: `../qa_browser_check.py`
+- Market-helper QA script: `../qa_market_check.py`
 - Visual source assets: `../static/login-hero.svg`, `../static/login-terminal.svg`,
   and `../static/login-illustration.svg`

@@ -1,6 +1,6 @@
 # StockAgent Implementation Status
 
-Last updated: 2026-12-12
+Last updated: 2026-12-13
 
 This file is the project handoff record. Update it after every implementation session:
 
@@ -22,6 +22,90 @@ This file is the project handoff record. Update it after every implementation se
 - Real holdings: Groww API or uploaded Groww export
 - Current run mode: Streamlit single-page application using `st.session_state.active_nav`
 - Recommended hosting: GitHub source repository, Streamlit Community Cloud app, and managed PostgreSQL (provider-neutral; Neon is the suggested starting point)
+
+## 2026-12-13 Local stock-search QA
+
+### Completed
+
+- Started the local app at `http://127.0.0.1:8503` with `PYTHON_DOTENV_DISABLED=1`
+  and database/Groww environment variables blank. The server was left running
+  for the user to inspect; this run did not load `.env` or connect to a
+  database or brokerage account.
+- Fixed technical analysis crashing when Bollinger-band values were scalars.
+- Fixed stock and ETF symbol search applying the scan limit before filtering.
+  Market Intelligence now also uses its search query before analysis.
+- Added `qa_market_check.py` with deterministic tests for market analysis and
+  symbol filtering.
+- Verified the public NSE universe returned 2,648 symbols. Searching for
+  `RELIANCE` now finds it even though it is outside the first 200 symbols.
+  Yahoo Finance analysis returned rows for RELIANCE and TCS dated 2026-12-11.
+
+### QA
+
+- `py -3 -m py_compile app.py dashboard.py database.py qa_browser_check.py qa_market_check.py` — passed.
+- `py -3 qa_market_check.py` — 3 tests passed.
+- `Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:8503/'` — HTTP 200.
+- `AppTest.from_file('app.py').run(timeout=30)` — zero uncaught exceptions;
+  expected database-configuration alert shown. Streamlit emitted its expected
+  bare-mode `ScriptRunContext` warning.
+- `py -3 -c "import psycopg; print('psycopg import OK')"` — failed: no
+  `psycopg_c`, Windows Application Control blocked the binary DLL, and
+  `libpq` was not installed.
+- Live market helper check — NSE universe loaded; RELIANCE search succeeded;
+  Yahoo analysis returned 2 symbols. This tests public market data, not private
+  holdings.
+
+### Unresolved and next step
+
+- Personal holdings were not accessed. The local process deliberately had no
+  database or Groww credentials; the app correctly blocks sign-up/sign-in
+  without PostgreSQL. To test your own portfolio, configure your database and
+  optional Groww credentials locally without sharing them in chat, then test
+  through the authenticated app.
+- The displayed PostgreSQL sign-in error is expected for this local run:
+  dotenv loading and database/Groww environment variables were explicitly
+  disabled, and the installed PostgreSQL driver cannot import under the
+  current Windows policy.
+- The browser UI was not navigated because Chrome was reporting active user
+  input. The local server remains available at `http://127.0.0.1:8503`.
+- The stock-search fixes and QA script are included in the 2026-12-13 update to
+  `main`.
+
+## 2026-12-12 Hosting request and deployment blocker
+
+### Completed
+
+- The user approved creating a public Streamlit Community Cloud deployment from
+  `niteshctz25/StockAgent` and asked for help choosing/configuring the database.
+- Confirmed the source is on `main` and pushed to `origin/main`. The local
+  `.streamlit` folder contains only `config.toml`; no Streamlit secrets file is
+  present. The real `.env` was not read.
+- No Streamlit app or managed database was created. Chrome reported active
+  user input when opening a new tab; after re-observing and retrying, the
+  action was interrupted again. Browser actions were stopped.
+- No database URL, password, API key, or other credential was requested or
+  transferred.
+
+### QA
+
+- `git status --short --branch` — clean `main` tracking `origin/main` before
+  starting the hosting flow.
+- Prior Python compilation and focused login browser QA results remain recorded
+  in the GitHub release section below.
+
+### Unresolved and next step
+
+- First, resume when Chrome is available: open Streamlit Community Cloud,
+  authorize GitHub directly if prompted, create an app from repository
+  `niteshctz25/StockAgent`, branch `main`, entry point `app.py`.
+- PostgreSQL is not configured in the project workspace. Neon is the
+  recommended starting provider, but account creation, provider authentication,
+  and any legal agreements must be completed by the user. The user must enter
+  the resulting `DATABASE_URL` directly in Streamlit Cloud Secrets; do not
+  paste or send that value in chat.
+- Without `DATABASE_URL`, the hosted login remains fail-closed and sign-up and
+  sign-in are disabled. After configuring the secret, verify app startup,
+  schema initialization, registration, sign-in, and user isolation.
 
 ## 2026-12-12 GitHub release preparation and final QA
 

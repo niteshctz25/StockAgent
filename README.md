@@ -4,6 +4,9 @@
 
 - Uses 5-minute NSE candles for the latest available market price.
 - Refreshes live prices every 60 seconds and technical analysis every 5 minutes.
+- Stock and ETF searches match against the NSE symbol universe before the
+  scanner applies its result limit; Market Intelligence analyzes matching
+  symbols when a search query is supplied.
 - The 1-minute or 5-minute feed depends on Yahoo Finance availability and may be delayed.
 - Buy/sell/hold labels are technical indicators, not confirmed investment advice or guaranteed targets.
 

@@ -479,6 +479,16 @@ def nse_universe():
     return sorted(set(symbols.tolist()))
 
 
+def _filter_universe(universe, query, limit):
+    normalized_query = str(query or "").strip().upper()
+    matches = (
+        [symbol for symbol in universe if normalized_query in str(symbol).upper()]
+        if normalized_query
+        else universe
+    )
+    return matches[:limit]
+
+
 @st.cache_data(ttl=86400, max_entries=20)
 def etf_universe():
     fallbacks = [
@@ -553,7 +563,7 @@ def analyse(symbols):
                 rolling = close.tail(20)
                 upper = rolling.mean() + 2 * rolling.std()
                 lower = rolling.mean() - 2 * rolling.std()
-                squeeze = float((upper.iloc[-1] - lower.iloc[-1]) / max(price, 1))
+                squeeze = float((upper - lower) / max(price, 1))
 
                 returns = close.pct_change().dropna()
                 volatility = float(returns.tail(63).std() * np.sqrt(252) * 100)
@@ -1059,9 +1069,7 @@ if category == "Stocks":
 
     if scan or st.session_state.get("market_scan"):
         st.session_state.market_scan = True
-        symbols = universe[:limit]
-        if search:
-            symbols = [s for s in symbols if search.upper() in s]
+        symbols = _filter_universe(universe, search, limit)
         result = analyse(tuple(symbols))
         if result.empty:
             st.warning("No stocks returned usable price history.")
@@ -1111,9 +1119,7 @@ if category == "ETFs":
 
     if scan or st.session_state.get("market_scan"):
         st.session_state.market_scan = True
-        symbols = universe[:limit]
-        if search:
-            symbols = [s for s in symbols if search.upper() in s]
+        symbols = _filter_universe(universe, search, limit)
         result = analyse(tuple(symbols))
         if result.empty:
             st.warning("No ETFs returned usable price history.")
@@ -1290,7 +1296,8 @@ if category == "Market Intelligence":
             st.session_state.screener_scan = True
             with st.spinner("Scanning NSE universe..."):
                 try:
-                    result = analyse(tuple(universe))
+                    symbols = _filter_universe(universe, search, len(universe))
+                    result = analyse(tuple(symbols))
                     if result.empty:
                         st.warning("No stocks returned usable price history.")
                     else:

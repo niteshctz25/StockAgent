@@ -1,6 +1,6 @@
 # StockAgent design and implementation reference
 
-Last updated: 2026-12-12
+Last updated: 2026-12-13
 
 This is the consolidated backup reference for future StockAgent sessions. It
 records the user's design direction, the current application state, the
@@ -19,6 +19,7 @@ investment-intelligence application.
 | PostgreSQL persistence | `database.py` |
 | PostgreSQL schema | `schema.sql` |
 | Browser smoke test | `qa_browser_check.py` |
+| Market-helper regression check | `qa_market_check.py` |
 | Login visual source | `project_reference/assets/LoginPage.png` |
 | Active login illustration | `static/login-illustration.svg`, backed up under `project_reference/assets/` |
 | Legacy illustration assets | `static/login-hero.svg`, `static/login-terminal.svg` |
@@ -64,6 +65,9 @@ Preserve these architectural constraints:
   Market Intelligence, Watchlist, Settings.
 - Existing stock/ETF scanning, candlestick chart, MFAPI NAV, Groww portfolio
   upload/sync code, watchlist read, and Settings UI remain in `dashboard.py`.
+- Stock and ETF search now filters the NSE symbol universe before applying the
+  scanner limit; Market Intelligence uses its search query before analysis.
+  Technical analysis computes the Bollinger-band squeeze from scalar values.
 - `schema.sql` contains users, watchlists, snapshots, analysis history,
   price history, user actions, refresh runs, virtual transactions, and virtual
   positions.
@@ -119,6 +123,16 @@ Preserve these architectural constraints:
   QA initially could not connect because its temporary server was absent; after
   starting the server and confirming HTTP 200, all login checks passed and the
   temporary server was stopped.
+- Local QA on 2026-12-13: `py -3 -m py_compile app.py dashboard.py database.py
+  qa_browser_check.py qa_market_check.py` passed; `py -3 qa_market_check.py`
+  passed all 3 tests.
+- Public NSE data returned 2,648 symbols. RELIANCE search succeeded despite
+  being outside the first 200 symbols; Yahoo Finance analysis returned RELIANCE
+  and TCS rows for 2026-12-11.
+- Local Streamlit at `http://127.0.0.1:8503` returned HTTP 200. AppTest had
+  zero uncaught exceptions and showed the expected database-not-configured
+  alert. The app was launched with dotenv disabled and database/Groww
+  environment variables blank. Personal holdings were not accessed.
 
 ## 2.1 GitHub publication handoff
 
@@ -135,6 +149,33 @@ Preserve these architectural constraints:
 - Next: deploy on Streamlit Community Cloud and place `DATABASE_URL` only in
   its Secrets settings. Verify database initialization, registration, sign-in,
   and user isolation before calling the service live.
+
+## 2.2 Hosting attempt and database handoff
+
+- The user approved a public Streamlit Community Cloud deployment from
+  `niteshctz25/StockAgent` and asked for help selecting/configuring PostgreSQL.
+- The user then paused public hosting and requested local stock-search QA.
+- No Streamlit deployment or managed database was created. Chrome reported
+  active input when opening a new tab; after re-observing and retrying, the
+  action was interrupted again. Stop browser actions until Chrome is available.
+- The project `.streamlit` folder contains only `config.toml`. The real `.env`
+  was not read; no database URL or credential was requested or transferred.
+- The local sign-in error is expected: the local QA process disabled dotenv
+  and set database/Groww environment variables blank. The installed Windows
+  PostgreSQL driver also fails to import because no `psycopg_c` or `libpq` is
+  available and Application Control blocks the binary DLL.
+- First next step: when Chrome is available, open Streamlit Community Cloud,
+  authorize GitHub directly if prompted, then create an app from repository
+  `niteshctz25/StockAgent`, branch `main`, entry point `app.py`.
+- Neon is the suggested managed PostgreSQL provider. The user must complete
+  provider account creation/authentication and enter the returned
+  `DATABASE_URL` directly in Streamlit Cloud Secrets. Never ask the user to
+  paste that secret into chat or handle it on their behalf.
+- Until `DATABASE_URL` is configured, login and account creation remain
+  disabled by design. After setup, verify app startup, schema initialization,
+  registration, sign-in, and user isolation.
+- The 2026-12-13 local stock-search fixes and `qa_market_check.py` are included
+  in the update to `main`.
 
 ## 3. Target authentication page
 
