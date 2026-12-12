@@ -1,0 +1,370 @@
+# StockAgent design and implementation reference
+
+Last updated: 2026-12-12
+
+This is the consolidated backup reference for future StockAgent sessions. It
+records the user's design direction, the current application state, the
+implementation already present, and the known next steps. Keep the root
+`IMPLEMENTATION_STATUS.md` synchronized with changes.
+
+## 1. Product and architecture
+
+StockAgent is a Streamlit/Python/PostgreSQL Indian-market portfolio and
+investment-intelligence application.
+
+| Area | Source |
+|---|---|
+| Streamlit entry point | `app.py` |
+| Main UI and route rendering | `dashboard.py` |
+| PostgreSQL persistence | `database.py` |
+| PostgreSQL schema | `schema.sql` |
+| Browser smoke test | `qa_browser_check.py` |
+| Login visual source | `project_reference/assets/LoginPage.png` |
+| Active login illustration | `static/login-illustration.svg`, backed up under `project_reference/assets/` |
+| Legacy illustration assets | `static/login-hero.svg`, `static/login-terminal.svg` |
+
+Existing integrations:
+
+- Yahoo Finance for market prices and candles.
+- MFAPI for mutual-fund list and NAV.
+- Groww API or uploaded Groww CSV/XLSX export for real holdings.
+- Gemini API for the existing AI explanation helper.
+- PostgreSQL configured through `DATABASE_URL` or `POSTGRES_URL`.
+
+Preserve these architectural constraints:
+
+- Keep real Groww holdings separate from virtual positions and transactions.
+- Virtual buy/sell must never call brokerage order APIs.
+- Every user-owned database query must be scoped by authenticated `user_id`.
+- Store timestamps in UTC (`TIMESTAMPTZ`); render IST only in UI.
+- Keep secrets, API keys, Groww credentials, and TOTP seeds in environment
+  variables or Streamlit secrets, never in the database or source control.
+- Parameterize SQL values.
+- Validate all financial inputs in Python/database helpers, not only widgets.
+- Never silently replace database failure with a success-shaped persistence result.
+- Recommended deployment: GitHub for source, Streamlit Community Cloud for the
+  app runtime, and provider-neutral managed PostgreSQL (Neon is the suggested
+  starting point). Store the database URL in host-managed secrets. Vercel is
+  not the target for the native Streamlit server.
+
+## 2. Current implementation state
+
+### Present in source
+
+- `dashboard.py` contains the active database-backed split-screen login and
+  account-creation gate. `app.py` is its thin entry point.
+- `database.py` hashes account passwords with bcrypt and resolves authenticated
+  UUID user IDs; unavailable PostgreSQL does not permit a local/shared-user
+  bypass. Optional bootstrap accounts require explicit `APP_USERNAME` and
+  `APP_PASSWORD` settings; no personal username is hard-coded.
+- The login design is based on `assets/LoginPage.png`; the active transparent
+  analyst/trend illustration is `assets/login-illustration.svg`.
+- The sidebar currently uses `st.session_state.active_nav` for:
+  Dashboard, My Portfolio, Virtual Portfolio, Stocks, ETFs, Mutual Funds,
+  Market Intelligence, Watchlist, Settings.
+- Existing stock/ETF scanning, candlestick chart, MFAPI NAV, Groww portfolio
+  upload/sync code, watchlist read, and Settings UI remain in `dashboard.py`.
+- `schema.sql` contains users, watchlists, snapshots, analysis history,
+  price history, user actions, refresh runs, virtual transactions, and virtual
+  positions.
+- `database.py` contains bcrypt helpers, user lookup/creation, scoped watchlist
+  and snapshot helpers, virtual buy/sell, transaction history, and virtual
+  positions.
+- The virtual portfolio UI has buy, sell, holdings, and history tabs, summary
+  metrics, charges, and a realized-P&L history chart.
+- Groww helper functions exist in `dashboard.py` and use secrets/environment
+  variables at runtime.
+- The supplied login SVGs are preserved in `project_reference/assets/`.
+
+### Active login state
+
+- The auth gate is implemented in `dashboard.py`; `app.py` executes that file.
+- It has the split-screen design, Sign In / Create Account tabs, username and
+  password fields, registration validation, and bcrypt-backed PostgreSQL
+  authentication.
+- A database-authenticated UUID is required before rendering user-owned data.
+  If the database cannot initialize, the page displays an error and disables
+  both submit actions; it does not fall back to a shared password or `"local"`
+  user identity.
+- The form uses native Streamlit widgets, including its password visibility
+  control. No social sign-in or remember-me checkbox is present.
+- The previous centered, single-password page in `app.py` is inactive history;
+  do not restore it.
+
+### Environment and QA findings
+
+- `py -3 -m py_compile app.py dashboard.py database.py qa_browser_check.py`
+  passed.
+- `py -3 qa_browser_check.py` passed: copy, full-height equal desktop columns,
+  illustration load, equal-width segmented tabs, all create-account fields,
+  no mobile horizontal overflow, no page errors, and no browser console errors.
+- Streamlit `AppTest` had no uncaught app exception and rendered the expected
+  PostgreSQL-unavailable alert.
+- Streamlit agent API health was `ok`, its protocol reported `available`, and
+  `POST /_stcore/agent/interact` returned `ready` with zero app exceptions and
+  both authentication forms present.
+- The running app rendered at `http://127.0.0.1:8503` and returned `ok` from
+  the Streamlit health endpoint.
+- Neither `ty` nor `mypy` is installed, so type checking was skipped without
+  installing extra tooling.
+- Live PostgreSQL authentication remains unverified. The local psycopg import
+  fails before connecting: no `psycopg_c`, Windows Application Control blocks
+  the binary DLL, and no `libpq` is installed.
+- Groww credentials were not confirmed during the previous QA run.
+- Browser QA covered the authentication page only; other route coverage
+  remains outstanding.
+- No cloud deployment, cloud database, or live user-isolation test has been
+  performed.
+- Final handoff verification repeated Python compilation successfully. Browser
+  QA initially could not connect because its temporary server was absent; after
+  starting the server and confirming HTTP 200, all login checks passed and the
+  temporary server was stopped.
+
+## 2.1 GitHub publication handoff
+
+- The local project has been initialized as a Git repository on `main`.
+- `.gitignore` was verified to exclude `.env`, `.streamlit/secrets.toml`,
+  `.venv.blocked`, and generated `qa_*.png` screenshots. Only the safe
+  `.env.example` template is included; the real `.env` was not read.
+- The user previously approved a public repository named
+  `niteshctz25/StockAgent`. No GitHub repository, remote, or push exists yet.
+- Chrome was in active use during this handoff, so do not force navigation.
+  First re-observe the browser when it is available, then finish creating the
+  repository and pushing the project. If GitHub asks for authentication, the
+  user must enter it directly; do not request credentials in chat.
+- After publication, deploy on Streamlit Community Cloud and place
+  `DATABASE_URL` only in its Secrets settings. Verify database initialization,
+  registration, sign-in, and user isolation before calling the service live.
+
+## 3. Target authentication page
+
+### Overall layout
+
+- Modern fintech SaaS split-screen sign-in/create-account view.
+- Desktop target: 16:9 widescreen.
+- Left half: deep navy brand/feature panel.
+- Right half: white authentication panel.
+- Do not include Google, social login, or a checkbox.
+- Use a two-way segmented tab: `Sign In` and `Create Account`.
+- Use native Streamlit widgets for password, username, and forms.
+- Use `static/login-illustration.svg` for the left-panel artwork; keep the
+  supplied `LoginPage.png` as the screenshot reference.
+- Preserve responsive behavior: stack panels on narrow screens and keep forms
+  usable on mobile.
+
+### Left brand panel
+
+- Gradient: `#06142E` to `#11366B`.
+- StockAgent brand at top with glowing electric-blue bar-chart icon badge.
+- Headline: “Command Centre for Smarter Investing”.
+- Subtitle: “AI-powered portfolio intelligence, live market insights and
+  disciplined risk assessment built for modern investors.”
+- Feature items:
+  - AI-powered analysis
+  - Real-time market signals
+  - Disciplined risk assessment
+- Feature markers/accent: cyan.
+- Bottom visual: transparent glowing cyan analyst, candlesticks, and rising
+  trend line from `login-illustration.svg`.
+- High-contrast white text and muted blue-grey secondary text.
+
+### Right sign-in panel
+
+- Background: pure white `#FFFFFF`.
+- Matching blue bar-chart icon and StockAgent logo near the top.
+- Heading: “Welcome back”.
+- Supporting copy: “Sign in to access your Command Centre”.
+- Segmented switcher: “Sign In” / “Create Account”.
+- Sign-in fields:
+  - Username
+  - Password, with visibility toggle where supported
+- Input focus: soft blue border/focus ring.
+- Primary action: full-width bright electric blue `#0EA5E9`.
+- Button copy: “Unlock Dashboard →”.
+- Footer: “STOCKAGENT COMMAND CENTRE • ISOLATED MULTI-USER TELEMETRY”.
+- No social sign-in, no remember-me checkbox.
+
+### Sign-up behavior
+
+- Usernames must be normalized consistently and duplicates rejected.
+- Require username, full name, password, and password confirmation.
+- Validate non-empty inputs and reasonable password length on the server.
+- Hash password using bcrypt or an equivalent standard password hash.
+- Do not persist the raw password or expose credential values in logs/errors.
+- Signup must fail explicitly if PostgreSQL is unavailable.
+- Sign-in must resolve the database user UUID and use that UUID for every
+  subsequent user-owned query.
+
+## 4. Target authenticated dashboard
+
+### Main frame
+
+- White sidebar `#FFFFFF`.
+- Sidebar brand: StockAgent blue bar-chart icon and subtitle “Your Market. Your
+  Intelligence.”
+- Main canvas: soft cool grey `#F4F7FC`.
+- Top bar contains:
+  - rounded search field: “Search any stock, company or topic...”
+  - notification bell
+  - blue `NS` avatar
+  - user name (existing example: Nitesh Singh)
+- Hero is a soft blue gradient, `#E8F1FD` to `#BDD7FB`.
+- Hero text:
+  - StockAgent
+  - “Your Market. Your Intelligence. Your Edge.”
+  - dark navy pill with a green live dot and IST timestamp.
+- Hero right side uses market candlestick/rising-arrow motif. Existing SVG may be
+  used as visual reference, not as false live data.
+
+### Navigation
+
+The latest target prompt names:
+
+- Dashboard
+- Stocks
+- ETFs
+- Mutual Funds
+- Market Intelligence
+- Portfolio / My Portfolio
+- Watchlist
+- Settings
+
+Prior explicit requirement keeps Virtual Portfolio as a distinct route. Preserve
+that route alongside these unless the product owner explicitly removes it.
+Avoid duplicating the same route controls in both sidebar and main content unless
+the route design is deliberately updated.
+
+The previous sidebar has Dashboard, My Portfolio, Virtual Portfolio, Stocks,
+ETFs, Mutual Funds, Market Intelligence, Watchlist, Settings. Maintain that
+working route list while applying the visual refresh.
+
+### Dashboard content
+
+- Main portfolio card title: “Groww portfolio”.
+- Refresh Analysis button.
+- Three portfolio summary metrics:
+  - Current Value
+  - Total Invested
+  - Overall P&L with percentage.
+- Live-sync indicator: e.g. “Groww live sync connected • 7 holdings”.
+- AI insights section:
+  - 3-Month target estimate
+  - 6-Month target estimate
+  - 1-Year target estimate
+  - color-coded Buy, Hold, Book Profit/Sell recommendation badges.
+- Only show real values from available sources. Never display example figures as
+  if they were live account holdings. Mark delayed/unavailable data clearly.
+- AI output is informational, not guaranteed predictions.
+
+## 5. Design system: visual values
+
+### Target palette
+
+| Role | Value |
+|---|---|
+| Auth panel | `#06142E` to `#11366B` gradient |
+| Auth panel text | `#FFFFFF` |
+| Auth secondary copy | muted blue-grey |
+| Electric blue button | `#0EA5E9` |
+| Existing navigation blue | `#0B63E5` |
+| Dashboard background | `#F4F7FC` |
+| Primary surface | `#FFFFFF` |
+| Hero start | `#E8F1FD` |
+| Hero end | `#BDD7FB` |
+| Existing navy text | `#0F172A` / `#102A43` |
+| Existing muted text | `#64748B` |
+| Positive | `#16A34A` / `#15803D` |
+| Negative | `#D9485F` / `#B91C1C` |
+| Border | `#DDE7EF` / `#E2E8F0` |
+| Cyan illustration accent | `#00BFAE`, `#48AAFF`, `#55C8FF` |
+
+### Existing dashboard dimensions to preserve where appropriate
+
+- Main content max width: 1450 px.
+- Desktop page padding: 2.5 rem left/right, 4.2 rem top, 2 rem bottom.
+- Mobile page padding: 12 px top, 10 px horizontal, 80 px bottom.
+- Desktop sidebar brand title: 23 px.
+- Search input: 24 px radius, 14 px text.
+- Profile avatar: 36 px circle.
+- Dashboard hero: 18 px radius, current padding 30 px 38 px.
+- Metric cards: 14–16 px radius, white, fine border, subtle shadow.
+- Main content cards: commonly 12–18 px radius.
+- Mobile breakpoint used in current CSS: 700 px.
+- On mobile, columns collapse to full width and sidebar uses 18 rem.
+
+### Prior centered login style kept as historical reference
+
+The earlier `app.py` login style had:
+
+- pale `#F7FBFF` background with two soft blue radial glows;
+- centered 520 px-wide page;
+- 24 px white login card with `#DBEAFF` border and soft blue shadow;
+- 74 px icon box with 22 px radius;
+- 38 px navy `#102A43` title;
+- 52 px inputs and button;
+- 20 px form radius;
+- blue gradient action.
+
+This is not the latest target. The latest target is the split-screen design in
+section 3. Keep the old implementation only as provenance; do not make it the
+active design by accident.
+
+## 6. PostgreSQL table responsibilities
+
+The production schema should include the following tables and indexes:
+
+- `users`: UUID, unique username, full name, password hash, risk profile,
+  created timestamp, last login.
+- `watchlists`: user-owned symbol, asset name/type, target buy price, notes,
+  added timestamp, unique user/symbol.
+- `price_history`: shared market reference price candles, unique symbol/exchange/
+  date.
+- `portfolio_snapshots`: user-owned point-in-time holdings JSON, invested value,
+  current value, P&L, percentage, captured timestamp.
+- `analysis_history`: user-owned symbol analysis, horizon targets, recommendation,
+  confidence, rationale, optional source snapshot, analyzed timestamp.
+- `user_actions`: user-owned Buy/Hold/Sell/Trim/Watch decisions and optional
+  execution details.
+- `refresh_runs`: market/portfolio refresh start, status, result/error and
+  timestamps.
+- `virtual_transactions`: immutable user-owned BUY/SELL history, price, quantity,
+  brokerage, other charges, notes, realized P&L / allocated basis for sells.
+- `virtual_positions`: cached active quantities and cost basis, fully separate
+  from Groww holdings.
+
+Required indexes include user/date, user/symbol, and symbol/exchange/date indexes.
+All numeric prices and quantities should use `NUMERIC`, not floating-point SQL
+types. All timestamps should use `TIMESTAMPTZ` UTC defaults.
+
+## 7. Remaining implementation plan
+
+1. Resolve the local `psycopg` / `libpq` Application Control blocker or use the
+    approved cloud Linux runtime; configure managed PostgreSQL secrets without
+    sharing credentials.
+2. Deploy from GitHub to Streamlit Community Cloud and verify schema
+    initialization, account creation, sign-in, and user isolation. Vercel is not
+    recommended for the native Streamlit runtime.
+3. Test duplicate usernames, invalid credentials, password hashing, and
+    user-isolation cases against PostgreSQL.
+4. Test virtual BUY, partial SELL, full SELL, cost basis, charges, realized P&L,
+   overselling rejection, and persistent history.
+5. Replace static Dashboard market numbers with verified live data or explicitly
+   show unavailable/delayed state.
+6. Add analysis persistence and personalized 3M/6M/1Y target-generation hooks.
+7. Complete every route smoke test and preserve a fresh screenshot of the login
+    and dashboard after design approval.
+
+## 8. QA checklist
+
+- [ ] `py -3 -m py_compile app.py dashboard.py database.py qa_browser_check.py`
+- [ ] Start `streamlit run app.py` and verify no startup traceback.
+- [x] Capture and verify split-screen sign-in at desktop and mobile widths.
+- [ ] Create a user against PostgreSQL and confirm the database stores a bcrypt hash, not plaintext.
+- [ ] Sign in with valid credentials and reject invalid credentials.
+- [ ] Confirm two database users see distinct watchlists, snapshots, actions,
+  recommendations, and virtual portfolios.
+- [ ] Open each navigation route and confirm no browser/server exceptions.
+- [ ] Verify actual Groww page has no path to virtual order functions.
+- [ ] Run PostgreSQL schema/init and transaction tests.
+- [ ] Update `IMPLEMENTATION_STATUS.md` and this reference backup with exact
+  command outcomes.

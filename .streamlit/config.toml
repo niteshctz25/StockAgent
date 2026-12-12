@@ -1,0 +1,17 @@
+[theme]
+base = "light"
+primaryColor = "#00A8FF"
+backgroundColor = "#F4F8FB"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#0B1F33"
+borderColor = "#DDE7EF"
+font = "sans-serif"
+baseRadius = "12px"
+buttonRadius = "10px"
+showSidebarBorder = true
+showWidgetBorder = true
+chartCategoricalColors = ["#00A8FF", "#0878C9", "#12B886", "#FF922B", "#F06595", "#845EF7"]
+paddingTop = "1rem"
+
+[server]
+enableStaticServing = true

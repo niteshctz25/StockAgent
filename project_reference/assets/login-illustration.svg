@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="360" viewBox="0 0 900 360" fill="none">
+  <defs>
+    <linearGradient id="trend" x1="380" y1="275" x2="850" y2="75" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#00BFAE"/>
+      <stop offset="1" stop-color="#55C8FF"/>
+    </linearGradient>
+    <filter id="glow" x="120" y="12" width="760" height="355" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
+      <feGaussianBlur stdDeviation="9"/>
+    </filter>
+  </defs>
+  <g opacity=".18" stroke="#88CFFF">
+    <path d="M70 95H860M70 165H860M70 235H860M70 305H860"/>
+    <path d="M170 55V320M310 55V320M450 55V320M590 55V320M730 55V320"/>
+  </g>
+  <g stroke="url(#trend)" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M415 260 500 225 565 240 645 170 710 188 790 112 850 82" stroke-width="16" opacity=".58" filter="url(#glow)"/>
+    <path d="M415 260 500 225 565 240 645 170 710 188 790 112 850 82" stroke-width="5"/>
+    <path d="m825 83 27-4-3 27" stroke-width="5"/>
+  </g>
+  <g stroke="#55C8FF" stroke-linecap="round">
+    <path d="M523 178v64M545 190v52M604 148v68M626 160v48M682 125v66M704 136v53M761 93v74M783 104v62" stroke-width="4" opacity=".88"/>
+    <path d="M517 195h12M539 205h12M598 165h12M620 177h12M676 141h12M698 153h12M755 111h12M777 122h12" stroke-width="10"/>
+  </g>
+  <g transform="translate(55 0)" stroke="#55C8FF" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="275" cy="145" r="43" stroke-width="5" opacity=".92"/>
+    <path d="M213 293c8-72 29-112 62-112s54 40 62 112M245 200l30 39 30-39M265 239l10 34 10-34" stroke-width="5"/>
+    <path d="M230 293h90" stroke-width="5"/>
+  </g>
+  <path d="M242 313h155" stroke="#00BFAE" stroke-width="2" opacity=".55"/>
+</svg>

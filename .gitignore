@@ -1,0 +1,18 @@
+# Local secrets
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+
+# Exported holdings
+*.csv
+*.xlsx
+
+# Local environments and QA captures
+.venv.blocked/
+qa_*.png
+
+# Python cache
+__pycache__/
+*.py[cod]
+.venv/

@@ -1,0 +1,680 @@
+# StockAgent Complete Design Specification
+
+Last updated: 2026-12-12
+
+This document records the visual design and component specification as implemented.
+It is a recovery and maintenance reference. Update it whenever a color, font,
+size, spacing, border, route layout, state, or interaction changes.
+
+## 1. Design direction
+
+StockAgent is a Groww-inspired Indian market intelligence dashboard.
+
+- Visual character: clean, professional, premium, data-first.
+- Page background: very light cool grey.
+- Primary surfaces: white cards and panels.
+- Primary accent: bright blue.
+- Positive values: green.
+- Negative values: red.
+- Text: navy for primary text and slate for secondary text.
+- Borders: very light blue-grey.
+- Corners: mostly 12 px to 18 px; not aggressively pill-shaped.
+- Shadows: subtle and low contrast.
+- Charts and tables: native Streamlit elements plus light container borders.
+- No decorative oversized artwork in the authenticated dashboard.
+- Market and financial values use Indian rupee formatting with commas.
+
+## 2. Fonts
+
+- Primary CSS font stack:
+  `Inter, "Segoe UI", sans-serif`
+- Streamlit-native font fallback is used where a CSS element is not styled.
+- Default dashboard title/banner: 36 px, navy, weight 800.
+- StockAgent sidebar title: 23 px, weight 800.
+- Command title: 29 px, letter spacing `-0.6px`.
+- Command mobile title: 22 px.
+- User name: 14 px, weight 600.
+- Form and button text: 14 px or 15 px depending on the native Streamlit control.
+- KPI label: 12 px.
+- KPI value: 20 px, weight 800.
+- Status and badge text: 12 px.
+- Body/subtitle text: 13 px to 15 px.
+- Caption and disclaimer: approximately 12 px to 13 px.
+- Sidebar helper text: 11 px.
+- Form labels use a 650 weight in the login design.
+- Button login text: 700 weight.
+
+## 3. Complete color palette
+
+### Core
+
+| Use | Hex | RGB |
+|---|---|---|
+| Main cool-grey background | `#F4F7FB` | 244, 247, 251 |
+| Alternate login/background | `#F7FBFF` | 247, 251, 255 |
+| White surfaces | `#FFFFFF` | 255, 255, 255 |
+| Primary navy text | `#0F172A` | 15, 23, 42 |
+| Alternate deep navy | `#102A43` | 16, 42, 67 |
+| Original app text navy | `#172033` | 23, 32, 51 |
+| Primary blue | `#087FF5` or `#0B63E5` | 8, 127, 245 / 11, 99, 229 |
+| Dashboard sky blue | `#00A8FF` | 0, 168, 255 |
+| Secondary blue | `#315EFB` | 49, 94, 251 |
+| Light blue surface | `#EEF4FF` | 238, 244, 255 |
+| Search/banner pale blue | `#E8F1FD` | 232, 241, 253 |
+| Search/banner middle blue | `#D3E4FC` | 211, 228, 252 |
+| Search/banner end blue | `#BDD7FB` | 189, 215, 251 |
+
+### Borders and neutrals
+
+| Use | Hex | RGB |
+|---|---|---|
+| Dashboard border | `#DDE7EF` | 221, 231, 239 |
+| Original app border | `#E7EBF2` | 231, 235, 242 |
+| Search/input border | `#DCE4F0` | 220, 228, 240 |
+| Login border | `#DBEAFF` | 219, 234, 255 |
+| Login input border | `#CBDCF0` | 203, 220, 240 |
+| Secondary slate | `#64748B` | 100, 116, 139 |
+| Muted grey | `#667085` | 102, 112, 133 |
+| Login secondary text | `#718096` | 113, 128, 150 |
+
+### Semantics
+
+| Use | Hex | RGB |
+|---|---|---|
+| Positive green | `#16A34A` | 22, 163, 74 |
+| Alternate app green | `#14946E` | 20, 148, 110 |
+| Live badge background | `#DCFCE7` | 220, 252, 231 |
+| Live badge text | `#15803D` | 21, 128, 61 |
+| Sync banner background | `#EAF7EE` | 234, 247, 238 |
+| Sync banner border | `#CBEAD5` | 203, 234, 213 |
+| Negative/red | `#D9485F` | 217, 72, 95 |
+| Sell badge background | `#FEE2E2` | 254, 226, 226 |
+| Sell badge text | `#B91C1C` | 185, 28, 28 |
+| Hold badge background | `#DBEAFE` | 219, 234, 254 |
+| Hold badge text | `#1D4ED8` | 29, 78, 216 |
+| Buy badge background | `#DCFCE7` | 220, 252, 231 |
+| Buy badge text | `#15803D` | 21, 128, 61 |
+
+## 4. Global dashboard geometry
+
+### Main page
+
+- Main block max width: 1450 px.
+- Main block top padding: 4.2 rem.
+- Main block bottom padding: 2 rem.
+- Main block left padding: 2.5 rem.
+- Main block right padding: 2.5 rem.
+- Default mobile block padding: 12 px top, 10 px horizontal, 80 px bottom.
+- Header height: 3.5 rem.
+- Header background: transparent.
+- Main app background: `#F4F7FB`.
+
+### Sidebar
+
+- Background: white.
+- Right border: 1 px solid `#DDE7EF`.
+- Width: native Streamlit sidebar width on desktop.
+- Mobile width: 18 rem.
+- Sidebar brand title: 23 px.
+- Sidebar brand subtitle: 11 px.
+- Sidebar content uses full-width primary or secondary buttons.
+- Sidebar is navigation, AI assistant, refresh controls, and sign-out area.
+
+### Search and profile row
+
+- Layout widths: 2.8 / 0.8 / 1.6 columns.
+- Search input height: native 52-ish Streamlit input with 24 px rounded corners.
+- Search input border: 1 px `#DCE4F0`.
+- Search input background: white.
+- Search input horizontal padding: 18 px.
+- Search input vertical padding: 10 px.
+- Search input text: 14 px.
+- Search input text color: `#0F172A`.
+- Search input shadow: `0 2px 6px rgba(15,23,42,.04)`.
+- Profile row height: 42 px.
+- Profile row gap: 12 px.
+- Notification button: 36 px square, 50% radius.
+- Notification border: 1 px `#E2E8F0`.
+- Notification background: white.
+- Notification font size: 16 px.
+- Notification shadow: `0 2px 5px rgba(15,23,42,.03)`.
+- Avatar: 36 px square, 50% radius.
+- Avatar minimum width: 36 px.
+- Avatar background: `#0B63E5`.
+- Avatar text: white, 13 px, weight 700.
+- Avatar shadow: `0 2px 6px rgba(11,99,229,.25)`.
+
+## 5. Hero banner
+
+- Margin top: 16 px.
+- Margin bottom: 20 px.
+- Border: 1 px `#D0E1FA`.
+- Border radius: 18 px.
+- Padding: 30 px 38 px.
+- Overflow: hidden.
+- Background:
+  `linear-gradient(120deg,#E8F1FD,#D3E4FC 55%,#BDD7FB)`
+- Title: 36 px, navy `#0F172A`, weight 800, letter spacing `-0.7px`.
+- Brand blue portion: `#0B63E5`.
+- Subtitle: 15 px, slate `#475569`, weight 600.
+- Subtitle margin: 7 px 0 14 px.
+- Live badge: height derived from 7 px vertical padding and 16 px horizontal padding.
+- Live badge border radius: 20 px.
+- Live badge background: `#0B2545`.
+- Live badge text: white, 12 px, weight 700.
+- Live indicator: 8 px circle, green `#10B981`.
+
+## 6. Card and metric rules
+
+- Metric/card background: white.
+- Metric/card border: 1 px `#DDE7EF`.
+- Metric/card border radius: 14 px.
+- Metric/card shadow: `0 5px 18px rgba(27,63,88,.04)`.
+- Metric label: `#667085`.
+- Metric value: `#102A43`.
+- Metric padding: 18 px 20 px in the original theme.
+- Dashboard metric border is enabled with `border=True`.
+- Virtual and real portfolio summary uses 4-column rows on desktop.
+- Mobile columns collapse to 100% width.
+- KPI custom strip: CSS grid, 3 equal columns, 14 px gap.
+- KPI pill background: `#F8FAFC`.
+- KPI pill border: 1 px `#E2E8F0`.
+- KPI pill radius: 12 px.
+- KPI pill padding: 12 px 16 px.
+- KPI label: 12 px, `#64748B`.
+- KPI value: 20 px, `#0F172A`, weight 800.
+- Positive KPI value: green `#16A34A`.
+
+## 7. Sidebar navigation
+
+Navigation order:
+
+1. Dashboard
+2. My Portfolio
+3. Virtual Portfolio
+4. Stocks
+5. ETFs
+6. Mutual Funds
+7. Market Intelligence
+8. Watchlist
+9. Settings
+
+### Navigation states
+
+- Active button: Streamlit primary type.
+- Inactive button: Streamlit secondary type.
+- Button content includes an emoji icon and label.
+- Active route is stored in `st.session_state.active_nav`.
+- Clicking a route changes state and reruns the app.
+- Database status is rendered as a sidebar caption.
+- Full-width refresh, sign-out, and AI buttons use native Streamlit sizing.
+
+### AI assistant card
+
+- Margin top: 16 px.
+- Text alignment: center.
+- Border: 1 px `#DCE7F9`.
+- Border radius: 16 px.
+- Padding: 14 px.
+- Background: `#EEF4FF`.
+- Icon size: 32 px.
+- Title: 700 weight, `#0F172A`.
+- Description: 11 px, `#64748B`.
+
+## 8. Dashboard route
+
+### Market overview
+
+Four metric cards:
+
+| Card | Label | Default value | Delta/context |
+|---|---|---|---|
+| NIFTY 50 | NIFTY 50 | `24,188.65` | `+0.42%` |
+| SENSEX | SENSEX | `79,033.49` | `+0.38%` |
+| NIFTY BANK | NIFTY BANK | `52,481.20` | `+0.51%` |
+| Market status | Market status | `Open` | Delayed NSE data possible |
+
+Values are currently static placeholders and must be replaced or clearly marked as stale/fallback.
+
+### Virtual overview
+
+Four metric cards:
+
+| Card | Value |
+|---|---|
+| Virtual invested | Total remaining cost basis |
+| Virtual value | Remaining quantity multiplied by current or fallback price |
+| Virtual P&L | Virtual value minus invested cost |
+| Active virtual positions | Count of open virtual positions |
+
+Virtual and real portfolio separation is communicated with a Streamlit info alert:
+“Virtual Portfolio and actual Groww holdings are tracked separately.”
+
+## 9. My Portfolio route
+
+- Route title: “Groww portfolio”.
+- Groww sync success banner:
+  - Background: `#EAF7EE`.
+  - Border: 1 px `#CBEAD5`.
+  - Radius: 12 px.
+  - Padding: 13 px 18 px.
+  - Text: green `#15803D`, 14 px, weight 600.
+  - Green check badge: 22 px circle.
+  - Check fill: `#16A34A`.
+  - Check text: white.
+- Three summary cards:
+  - Current Portfolio Value
+  - Total Invested
+  - Overall Returns P&L
+- Hold/show holdings uses a secondary button.
+- Holdings table includes:
+  - symbol
+  - quantity
+  - average price
+  - current price
+  - invested
+  - value
+  - P&L
+  - score
+  - target
+  - stop-loss
+  - action
+- Upload is for Groww CSV or XLSX export.
+- Search filters holdings by symbol.
+
+## 10. Virtual Portfolio route
+
+### Summary row 1
+
+- 4 equal columns.
+- Virtual investment.
+- Current value.
+- Realized P&L.
+- Unrealized P&L.
+
+### Summary row 2
+
+- 4 equal columns.
+- Total P&L with percentage delta.
+- Active positions.
+- Closed positions.
+- Total transactions.
+
+### Performance control
+
+- Segmented control options:
+  - 1 Week
+  - 1 Month
+  - 3 Months
+  - 6 Months
+  - 1 Year
+  - All Time
+- Default: All Time.
+- Chart height: 220 px.
+- Chart shows cumulative realized P&L for sell transactions.
+
+### Tabs
+
+- Buy
+- Sell
+- Holdings
+- Transaction history
+
+## 11. Virtual Buy form
+
+- Entire form is native Streamlit form.
+- Primary submit button: full width.
+- Two-column first field row.
+- Stock symbol text input:
+  - placeholder: `RELIANCE`
+  - normalized uppercase.
+- Exchange: segmented control with `NSE`, `BSE`.
+- Default exchange: NSE.
+- Purchase date: native date input.
+- Default date: current IST date.
+- Purchase price:
+  - minimum: `0.01`
+  - default: `100.0`
+  - step: `1.0`
+- Quantity:
+  - minimum: `0.0001`
+  - default: `1.0`
+  - step: `1.0`
+- Brokerage/charges:
+  - minimum: `0`
+  - default: `0`
+  - step: `10`
+- Other transaction charges:
+  - minimum: `0`
+  - default: `0`
+  - step: `10`
+- Investment notes: text area.
+- Submit label: “Confirm Virtual Purchase”.
+- Success text includes quantity, symbol, and full buy cost.
+- Invalid symbol shows inline error.
+
+## 12. Virtual Sell form
+
+- Active holding select list format:
+  `{symbol} · {remaining quantity} shares · {exchange}`
+- Selling date: native date input.
+- Selling price:
+  - minimum: `0.01`
+  - default: `100.0`
+  - step: `1.0`
+- Quantity to sell:
+  - minimum: `0.0001`
+  - maximum: remaining virtual quantity
+  - default: remaining quantity
+  - step: `1.0`
+- Selling charges:
+  - minimum: `0`
+  - default: `0`
+  - step: `10`
+- Other selling charges:
+  - minimum: `0`
+  - default: `0`
+  - step: `10`
+- Sell notes: text input.
+- Submit label: “Confirm Virtual Sell”.
+- Overselling must be blocked by database and widget constraints.
+
+## 13. Virtual Holdings table
+
+Columns:
+
+- Symbol
+- Quantity
+- Average purchase price
+- Current market price
+- Invested cost
+- Current value
+- Unrealized P&L
+- Return percentage
+- Exchange
+
+Behavior:
+
+- Current price comes from the existing live-price cache.
+- If price is unavailable, average cost is used as a neutral fallback.
+- Return percentage is unrealized P&L divided by cost basis.
+- Table uses the native bordered dataframe style.
+
+## 14. Transaction history
+
+Transaction table displays database or session-state records according to persistence availability.
+
+Fields:
+
+- ID
+- stock symbol
+- stock name
+- exchange
+- transaction type
+- transaction date
+- quantity
+- price
+- brokerage
+- other charges
+- notes
+- allocated cost basis
+- realized P&L
+- created timestamp
+
+## 15. Stocks route
+
+- Title: “NSE stock screener”.
+- Symbol search.
+- Universe scan size options:
+  - 50
+  - 100
+  - 200
+  - 500
+  - full NSE universe
+- Primary scan button.
+- Ranked table columns:
+  - symbol
+  - price
+  - today percentage
+  - month percentage
+  - RSI
+  - volatility percentage
+  - score
+  - target
+  - stop-loss
+  - action
+- Watchlist action saves the symbol as `STOCK`.
+- Candlestick chart uses a six-month NSE history.
+- Chart type: candlestick.
+
+## 16. ETFs route
+
+- Title: “NSE ETF screener”.
+- Symbol search.
+- ETF universe is currently a short fallback universe.
+- Ranked table columns match the stock screener.
+- Watchlist action saves the symbol as `ETF`.
+- Candlestick chart uses a six-month NSE history.
+- Current page relies on symbol heuristics, not a separate ETF API.
+
+## 17. Mutual Funds route
+
+- Title: “Mutual fund investments”.
+- Uses Groww holdings plus upload fallback.
+- Holdings in this route are not derived from a dedicated mutual-fund holdings API.
+- If Groww credentials are unavailable, the route provides upload/status guidance.
+- The route currently contains Groww stock-style holdings parsing and needs dedicated fund classification.
+
+## 18. Market Intelligence route
+
+- Title: “Market insights and trends”.
+- Three expandable sections:
+  - NSE stock and ETF screener
+  - Mutual fund performance
+  - Sector and market trends
+- Sectors section is currently a placeholder.
+- Mutual-fund list uses MFAPI.
+- NAV chart height: 300 px.
+- Charts and risk values must remain labeled as informational.
+
+## 19. Watchlist route
+
+- Title: “My watchlist”.
+- Table fields:
+  - symbol
+  - asset type
+  - current price
+  - target buy price
+  - added timestamp
+- Missing database configuration shows a persistence warning.
+- Add/remove controls are not complete on the route itself.
+
+## 20. Settings route
+
+- Title: Settings.
+- Two-column top row:
+  - Full name
+  - Risk profile
+- Risk profile options:
+  - CONSERVATIVE
+  - MODERATE
+  - AGGRESSIVE
+- Default: MODERATE.
+- Database status is disabled/read-only.
+- Groww credentials, TOTP seeds, and API keys are described as environment-secret values.
+
+## 21. Active split-screen authentication
+
+The source of truth is `project_reference/assets/LoginPage.png`. The active
+implementation is `_render_authentication` in `dashboard.py`; `app.py` runs
+that dashboard entry point. Desktop screenshots were checked in Chromium.
+
+### Full-screen geometry
+
+- Sidebar, Streamlit header, toolbar, and footer: hidden on the auth route.
+- Main content max width and padding: none.
+- Root vertical gap before the two columns: 0 px.
+- Two equal-width columns, `gap=None`; desktop panel split: 50% / 50%.
+- Both panel minimum heights: `100vh`.
+- Login background: white.
+- Narrow screens: Streamlit columns stack at its 640 px wrapping breakpoint.
+- Auth CSS adjusts panel spacing under 850 px; left story min-height becomes
+  480 px and right panel uses natural content height.
+
+### Left brand panel
+
+- Panel background:
+  `radial-gradient(ellipse at 75% 30%, rgba(14,165,233,.20), transparent 42%)`
+  over `linear-gradient(145deg, #06142E 0%, #11366B 100%)`.
+- Panel padding: `clamp(36px, 6vw, 88px)`.
+- Overflow: hidden; isolated stacking context.
+- Brand row: 24 px, weight 750, letter spacing `-0.4px`, 12 px gap.
+- Logo tile: 44 × 44 px, 13 px radius, 1 px translucent cyan border,
+  gradient `#0EA5E9` → `#2563EB`, blue glow.
+- Headline block top margin: `clamp(45px, 9vh, 105px)`.
+- Headline: `clamp(34px, 4vw, 52px)`, line-height 1.08, letter spacing
+  `-1.4px`, white, bottom margin 18 px.
+- Subtitle: max width 560 px, 17 px, line-height 1.7, `#C5D4EA`.
+- Feature list: 15 px, weight 550, `#E8F4FF`; top margin 32 px; 17 px between
+  rows; 24 px cyan `#22D3EE` line icons.
+- Illustration: `static/login-illustration.svg`, transparent cyan analyst,
+  candlesticks and rising trendline; width 100%, height 34%, anchored bottom,
+  `object-fit: contain`, opacity .92, screen blend mode.
+
+### Right sign-in and create-account panel
+
+- Panel: white, minimum height 100 vh, vertically centered.
+- Desktop horizontal padding: `48px clamp(24px, 9.8vw, 250px)`.
+- Mobile horizontal padding: 28 px; top 38 px, bottom 48 px.
+- Brand row: 22 px, weight 750, 12 px gap; bottom margin 40 px (25 px on mobile).
+- Logo tile: 40 × 40 px, 13 px radius, same gradient and blue glow.
+- Heading: “Welcome back”; 32 px, weight 750, color `#0B1F33`, letter spacing
+  `-0.7px`.
+- Supporting copy: 15 px, `#64748B`, 24 px bottom margin.
+- Switcher: native Streamlit tabs, equal-width 42 px controls; 5 px gap and
+  padding; `#F1F5F9` track, 12 px radius. Selected item is white with a subtle
+  shadow and blue `#0B63E5` text; the default underline is hidden.
+- Forms: native Streamlit forms, no outer border; 22 px top padding.
+- Field labels: 13 px, weight 650, `#243B53`.
+- Inputs: minimum 48 px, white, 1 px `#D7E1EE` border, 10 px radius. Focus
+  border `#38BDF8` with `0 0 0 3px rgba(14,165,233,.14)` ring.
+- Password inputs retain Streamlit's native visibility toggle.
+- Primary action: minimum 50 px, full width, 10 px radius, white 700-weight
+  text, `#0EA5E9` background, `#0284C7` hover, soft blue shadow.
+- Footer: centered uppercase telemetry caption; 10 px, 700 weight,
+  `#64748B`, `.8px` letter spacing, 30 px top margin. One line on desktop and
+  allowed to wrap on mobile.
+- Database-unavailable state: visible red error alert; sign-in and account
+  creation submit buttons are disabled. The gate does not assign a local or
+  shared identity.
+- No social sign-in, Google button, or remember-me checkbox.
+
+### Mobile behavior
+
+- At widths up to 850 px, left/right panels no longer require a 100 vh minimum.
+- Left story: 480 px minimum height, padding `34px 28px 150px`; headline 36 px,
+  subtitle 15 px, art container height 30%.
+- Main columns stack at the native 640 px breakpoint; form remains full-width
+  within 28 px side padding.
+- Footer may wrap; browser QA confirms no horizontal overflow at 390 px.
+
+### Color contrast note
+
+The requested `#0EA5E9` primary button with white text is retained to match the
+provided design, although the contrast is below the WCAG AA ratio for normal
+text. Do not claim the page is WCAG-conformant; reassess this trade-off if the
+brand colors are changed.
+
+### Historical centered login (inactive)
+
+The earlier password-only page after the entry-point code in `app.py` is kept
+only as design history: pale `#F7FBFF` radial background, 520 px maximum card,
+24 px rounded white card, 74 px icon tile, `#102A43` StockAgent heading, 52 px
+password input and gradient “Unlock dashboard” button. This is not the active
+multi-user login and must not be re-enabled as a shared-password gate.
+
+## 22. Responsive behavior
+
+- Desktop layout: 1450 px maximum main block.
+- Desktop KPI rows: 3 or 4 columns depending on route.
+- Streamlit columns become full-width below 700 px.
+- Mobile block horizontal padding: 10 px.
+- Mobile block bottom padding: 80 px.
+- Mobile sidebar width: 18 rem.
+- Mobile command title: 22 px.
+- Mobile metrics: 12 px 14 px padding.
+- Mobile metric values: 22 px.
+- Mobile tabs: 8 px 10 px padding and 13 px text.
+- Tab list allows horizontal overflow.
+
+## 23. Interaction states
+
+### Data states
+
+- Loading: native Streamlit spinner or cached-data spinner.
+- Success: green success alert.
+- Error: red Streamlit error alert.
+- Warning: amber warning alert.
+- Informational: blue or muted info alert.
+- No data: route-specific information message.
+- API unavailable: warning or info message and fallback upload where available.
+
+### Data freshness
+
+- Live prices cache: 60 seconds.
+- Market analysis cache: 5 minutes.
+- NSE universe cache: 24 hours.
+- ETF universe cache: 24 hours.
+- Mutual-fund list cache: 24 hours.
+- Mutual-fund NAV cache: 1 hour.
+- Candles cache: 5 minutes.
+- Groww token cache: 330 seconds.
+- Groww holdings cache: 60 seconds.
+
+### Position states
+
+- Active: remaining quantity greater than zero.
+- Closed: position removed after full sale.
+- Partial sale: remaining quantity and cost basis are reduced proportionally.
+- Oversell: database rejects quantity above remaining quantity.
+- No position: sell and holdings tabs explain that no active position exists.
+
+## 24. Financial display rules
+
+- Currency: Indian rupee symbol `₹`.
+- Summary values use no decimal places with thousands separators.
+- Detailed prices and P&L use two decimal places where applicable.
+- Quantity supports up to 4 decimal places.
+- Database prices use `NUMERIC(12,2)`.
+- Database quantities use `NUMERIC(12,4)`.
+- Database portfolio values use `NUMERIC(14,2)`.
+- P&L percentages use `NUMERIC(7,2)`.
+- Timestamps are PostgreSQL `TIMESTAMPTZ` UTC.
+- IST conversion is UI-only.
+- Positive P&L is green in custom portfolio cards.
+- Negative P&L is red or native Streamlit red state.
+- All virtual-trading AI output must be informational and not guaranteed advice.
+
+## 25. AI and status copy
+
+AI content must remain educational and non-guaranteeing.
+
+Examples of required language:
+
+- “Educational analysis only.”
+- “Informational, not guaranteed predictions.”
+- “Virtual Portfolio and actual Groww holdings are tracked separately.”
+- “NSE delayed data possible.”
+- “Paper trading only — virtual transactions never place Groww or brokerage orders.”
+
+## 26. Known visual gaps
+
+- Several Dashboard market values are static placeholders.
+- The login design is preserved but not active in the current entrypoint.
+- Sector and market trends are placeholder content.
+- Mutual-fund classification is heuristic.
+- Stock/ETF route watchlist asset types are inconsistent in some areas.
+- The app still contains emoji navigation icons instead of a complete Material Symbol system.
+- Mutual-funds route is not fully independent from equity/Groww holdings parsing.
+- Main Streamlit theme and custom CSS are split across `app.py` and `dashboard.py`.
+- The project has no single theme configuration file.
