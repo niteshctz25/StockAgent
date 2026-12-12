@@ -123,15 +123,18 @@ Preserve these architectural constraints:
 ## 2.1 GitHub publication handoff
 
 - The local project has been initialized as a Git repository on `main`.
+- Initial source commit: `54b2cf6` (`Prepare StockAgent public release`).
 - `.gitignore` was verified to exclude `.env`, `.streamlit/secrets.toml`,
   `.venv.blocked`, and generated `qa_*.png` screenshots. Only the safe
   `.env.example` template is included; the real `.env` was not read.
 - The user previously approved a public repository named
   `niteshctz25/StockAgent`. No GitHub repository, remote, or push exists yet.
-- Chrome was in active use during this handoff, so do not force navigation.
-  First re-observe the browser when it is available, then finish creating the
-  repository and pushing the project. If GitHub asks for authentication, the
-  user must enter it directly; do not request credentials in chat.
+- After the user approved proceeding, GitHub detected active Chrome input twice
+  when opening the new-repository page, including once after re-observing.
+  Browser actions were stopped rather than bypassing the interruption. Wait
+  until the user is finished with Chrome, then re-observe and resume the
+  repository creation and push. If GitHub asks for authentication, the user
+  must enter it directly; do not request credentials in chat.
 - After publication, deploy on Streamlit Community Cloud and place
   `DATABASE_URL` only in its Secrets settings. Verify database initialization,
   registration, sign-in, and user isolation before calling the service live.

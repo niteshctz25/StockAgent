@@ -28,7 +28,8 @@ This file is the project handoff record. Update it after every implementation se
 ### Completed
 
 - Initialized a local Git repository on `main` in preparation for the requested
-  public release. The approved target remains `niteshctz25/StockAgent`.
+  public release and created commit `54b2cf6` (`Prepare StockAgent public
+  release`). The approved target remains `niteshctz25/StockAgent`.
 - Verified `.env`, Streamlit secrets, the blocked local environment, and QA
   screenshots are excluded by `.gitignore`. Only `.env.example` is staged as
   configuration guidance; the real `.env` was not read or added.
@@ -36,9 +37,13 @@ This file is the project handoff record. Update it after every implementation se
 - The first browser-QA attempt could not connect because the temporary app
   server was not running. Started the QA server, confirmed HTTP 200, reran the
   browser checks successfully, and stopped the temporary server.
-- No GitHub repository, remote, or push has been created. The signed-in Chrome
-  session was in active use, so browser navigation was not forced. No password
-  or token was requested.
+- No GitHub repository, remote, or push has been created. After the user
+  approved proceeding, GitHub detected active Chrome input twice when opening
+  the new-repository page, including once after re-observing. Browser actions
+  were stopped rather than bypassing the interruption. No password or token
+  was requested.
+- `git status --short --branch` confirmed a clean `main` branch; `git remote -v`
+  confirmed there is no remote.
 
 ### QA
 
@@ -58,11 +63,11 @@ This file is the project handoff record. Update it after every implementation se
 
 ### Unresolved and next step
 
-- Public GitHub publication is still pending. Once Chrome is available, first
-  re-observe its current state, then create the previously approved public
-  `niteshctz25/StockAgent` repository and push the project. If GitHub requires
-  authentication, let the user complete it directly; never request credentials
-  in chat.
+- Public GitHub publication is still pending. First wait until the user is
+  finished with Chrome; then re-observe its current state, create the
+  previously approved public `niteshctz25/StockAgent` repository, set the
+  remote, and push commit `54b2cf6`. If GitHub requires authentication, let the
+  user complete it directly; never request credentials in chat.
 - After publication, deploy through Streamlit Community Cloud, add the
   PostgreSQL URL only in host-managed Secrets, and test schema initialization,
   registration, sign-in, and user isolation. No cloud or live database test

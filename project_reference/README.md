@@ -19,9 +19,9 @@ architecture, security, QA, or known gaps change. Update the design sections
 when the UI/design changes, and keep this index current when the backup contents
 change.
 
-Latest handoff: the local Git repository is initialized on `main`; the
-previously approved public GitHub repository and push are still pending. Final
-Python compilation and login browser QA passed; see
+Latest handoff: local `main` contains commit `54b2cf6`; the previously approved
+public GitHub repository and push are still pending because Chrome detected
+active user input. Final Python compilation and login browser QA passed; see
 `DESIGN_AND_IMPLEMENTATION.md` for exact commands and current blockers.
 
 ## Current root sources
