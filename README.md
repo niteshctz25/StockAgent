@@ -27,6 +27,18 @@ Create a user from the sign-in page. Authentication and user data require a
 reachable PostgreSQL database; the app does not grant access through a shared
 dashboard password when PostgreSQL is unavailable.
 
+## Persistence and data flow
+
+The app initializes `schema.sql` at startup, authenticates users with bcrypt,
+and scopes user-owned database operations by the authenticated UUID. Groww sync
+and uploaded exports save portfolio snapshots; watchlist changes and virtual
+trades persist their corresponding user actions transactionally. Virtual
+trading is separate from real Groww holdings and never submits broker orders.
+The current personalized 3M/6M/1Y recommendation flow is not yet wired to the
+stored user context. See
+[the architecture and implementation flow](project_reference/DESIGN_AND_IMPLEMENTATION.md)
+for the full request paths, QA status, and remaining hosted-database checks.
+
 ## Recommended live hosting
 
 Source repository: [niteshctz25/StockAgent](https://github.com/niteshctz25/StockAgent).

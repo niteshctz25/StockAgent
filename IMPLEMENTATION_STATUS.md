@@ -23,6 +23,67 @@ This file is the project handoff record. Update it after every implementation se
 - Current run mode: Streamlit single-page application using `st.session_state.active_nav`
 - Recommended hosting: GitHub source repository, Streamlit Community Cloud app, and managed PostgreSQL (provider-neutral; Neon is the suggested starting point)
 
+## 2026-12-13 PostgreSQL persistence flow and QA
+
+### Completed
+
+- Hardened `database.py` user-owned operations: UUID/symbol/finite numeric
+  validation, database-column amount bounds, transaction-date parsing, and
+  ownership checks for linked analysis and portfolio snapshot IDs.
+- Added a process-shared psycopg connection pool (1–5 connections, 10-second
+  checkout timeout). Multi-write helpers use explicit transactions.
+- `finish_refresh_run` now updates only the matching user’s run. Its dashboard
+  caller uses the updated signature and records zero changed records rather
+  than claiming a market-data refresh updated one record.
+- Watchlist upsert plus its `WATCH` action now share a transaction; removed
+  duplicate dashboard action writes.
+- Virtual BUY/SELL now persist the transaction, active-position change, and
+  user action atomically. Linked analysis IDs are stored on actions. Failed
+  action persistence rolls back the transaction.
+- Repeated identical Groww sync snapshots are deduplicated. Groww API sync and
+  uploaded export paths both attempt user-scoped snapshot persistence and show
+  a warning if it fails.
+- Database errors in the dashboard virtual summary, watchlist, and virtual
+  portfolio are logged and surfaced without returning misleading zero/empty
+  success states.
+- Added `qa_database_check.py` for database-helper behavior without a live
+  PostgreSQL connection. Documented the current architecture and data flow in
+  `project_reference/DESIGN_AND_IMPLEMENTATION.md`.
+
+### QA
+
+- `py -3 -m py_compile app.py dashboard.py database.py qa_database_check.py qa_market_check.py` — passed.
+- `py -3 qa_database_check.py` — 9 focused mocked-database tests passed,
+  including pool initialization, transaction rollback, and linked-record
+  user isolation.
+- `py -3 qa_market_check.py` — 3 market-helper tests passed.
+- `git --no-pager diff --check` — passed.
+- Pylance syntax checks for `database.py`, `dashboard.py`, and
+  `qa_database_check.py` — no syntax errors.
+- Pylance `checkSignatureCompatibility` on `finish_refresh_run` — its one
+  call site is compatible.
+- Pool configuration probe:
+  ```powershell
+  $env:PYTHON_DOTENV_DISABLED = '1'; py -3 -c "from psycopg_pool import ConnectionPool; pool = ConnectionPool(conninfo='postgresql://localhost/test', min_size=1, max_size=5, timeout=10, kwargs={'autocommit': True}, open=False); pool.close(); print('psycopg_pool configuration OK; no connection opened')"
+  ```
+  — blocked before pool creation: no `psycopg_c`, Windows Application
+  Control blocked the binary DLL, and `libpq` was unavailable. No database
+  connection was opened.
+- These checks do not connect to PostgreSQL. The local psycopg import remains
+  blocked by the Windows Application Control/libpq issue documented below.
+
+### Unresolved and first next step
+
+- The user reported adding `DATABASE_URL` to Streamlit Secrets; the secret was
+  not read, exposed, or tested. First, check the deployed app’s startup logs
+  and confirm schema initialization, then create two test accounts and verify
+  that watchlists, snapshots, actions, and virtual trades remain isolated.
+- PostgreSQL RLS is not enabled, so isolation currently relies on scoped helper
+  queries and their ownership checks.
+- `build_user_ai_context` is present, but AI recommendations are not wired to
+  it: 3M/6M/1Y targets are not being generated/persisted by the UI and target
+  outcomes are not compared against `price_history`.
+
 ## 2026-12-13 Local stock-search QA
 
 ### Completed

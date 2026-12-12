@@ -19,6 +19,7 @@ investment-intelligence application.
 | PostgreSQL persistence | `database.py` |
 | PostgreSQL schema | `schema.sql` |
 | Browser smoke test | `qa_browser_check.py` |
+| Database-helper regression test | `qa_database_check.py` |
 | Market-helper regression check | `qa_market_check.py` |
 | Login visual source | `project_reference/assets/LoginPage.png` |
 | Active login illustration | `static/login-illustration.svg`, backed up under `project_reference/assets/` |
@@ -73,7 +74,17 @@ Preserve these architectural constraints:
   positions.
 - `database.py` contains bcrypt helpers, user lookup/creation, scoped watchlist
   and snapshot helpers, virtual buy/sell, transaction history, and virtual
-  positions.
+  positions. User IDs, symbols, amounts, and dates are validated in the helper
+  layer; linked snapshot/analysis IDs are checked against the active user.
+- A process-shared psycopg pool is created lazily with 1–5 connections and a
+  10-second checkout timeout. Multi-write helper scopes use explicit
+  transactions.
+- Watchlist writes and `WATCH` action logging share one transaction. Virtual
+  BUY/SELL history, active-position updates, and action logging also share one
+  transaction. Identical portfolio snapshots are deduplicated.
+- Groww API sync and uploaded exports attempt to store per-user snapshots.
+  Persistence failures are logged and shown to the user rather than treated as
+  a successful save.
 - The virtual portfolio UI has buy, sell, holdings, and history tabs, summary
   metrics, charges, and a realized-P&L history chart.
 - Groww helper functions exist in `dashboard.py` and use secrets/environment
@@ -119,6 +130,12 @@ Preserve these architectural constraints:
   remains outstanding.
 - No cloud deployment, cloud database, or live user-isolation test has been
   performed.
+- PostgreSQL RLS is not enabled; isolation is implemented in parameterized
+  helper queries and ownership checks.
+- `build_user_ai_context` gathers the user’s portfolio snapshots, watchlist,
+  user actions, and virtual positions/transactions. The UI does not yet invoke
+  it for AI recommendations; 3M/6M/1Y targets are not generated/persisted by
+  the UI, and recommendation outcomes are not compared to `price_history`.
 - Final handoff verification repeated Python compilation successfully. Browser
   QA initially could not connect because its temporary server was absent; after
   starting the server and confirming HTTP 200, all login checks passed and the
@@ -176,6 +193,54 @@ Preserve these architectural constraints:
   registration, sign-in, and user isolation.
 - The 2026-12-13 local stock-search fixes and `qa_market_check.py` are included
   in the update to `main`.
+
+## 2.3 PostgreSQL persistence and request flow
+
+1. **Configuration and startup:** `dashboard.py` resolves `DATABASE_URL` or
+   `POSTGRES_URL` from Streamlit Secrets or environment variables. Database
+   helpers use a lazily opened, process-shared psycopg pool. `database.py`
+   executes `schema.sql` during initialization. Optional
+   bootstrap credentials are used only when both `APP_USERNAME` and
+   `APP_PASSWORD` are explicitly set. No credential value is written to the
+   database except bcrypt application-password hashes.
+2. **Authentication and tenant scope:** registration validates inputs and
+   stores a bcrypt hash; sign-in verifies that hash and establishes the UUID
+   `user_id` in Streamlit session state. The dashboard requires that identity
+   before rendering user-owned data. Data helpers validate the UUID and bind it
+   as a SQL parameter in user-scoped reads/writes. Linked snapshots and analyses
+   are checked to belong to the same user. The refresh-run update matches both
+   run ID and user ID.
+3. **Groww holdings:** Groww sync and CSV/XLSX upload build a current holdings
+   table, calculate portfolio totals, serialize holdings to JSON-safe values,
+   then store a `portfolio_snapshots` row for that user. An identical snapshot
+   is reused to avoid duplicate rows on Streamlit reruns. This is separate from
+   the virtual portfolio.
+4. **Watchlist:** add/update uses `(user_id, symbol)` upsert semantics. The
+   upsert and associated `WATCH` row in `user_actions` commit together. The
+   database uniqueness constraint is per user and symbol.
+5. **Virtual trading:** BUY inserts an immutable virtual transaction and
+   creates/updates that user’s aggregate position; SELL checks that user’s
+   available quantity, records allocated cost/realized P&L, and reduces or
+   removes the position. Both flows write a corresponding `user_actions` row
+   in the same transaction. These functions do not call Groww or brokerage
+   order APIs.
+6. **Refresh logging:** the sidebar refresh clears Streamlit’s data cache and
+   records a `MANUAL` refresh run. The current action does not itself fetch and
+   persist a market-data batch, so it records `records_updated=0`; it must not
+   be described as a completed market-data refresh.
+7. **Personalized analysis (incomplete):** `build_user_ai_context(user_id)`
+   returns user-scoped snapshot history, latest snapshot, watchlist, actions,
+   and virtual holdings/transactions. The current UI does not use this context
+   to generate or store recommendations. `analysis_history` and `price_history`
+   exist in the schema, but target generation, outcome evaluation, and the
+   personalized 3M/6M/1Y workflow remain future work.
+
+The local regression suite stubs the PostgreSQL driver and pool and mocks
+database connections. It verifies pool configuration, helper input checks,
+transaction grouping/rollback, action persistence, and linked-record
+ownership, but it does not prove a live PostgreSQL connection or two-account
+isolation. The user reported configuring the hosted `DATABASE_URL`; it was not
+inspected or tested.
 
 ## 3. Target authentication page
 
@@ -379,25 +444,30 @@ types. All timestamps should use `TIMESTAMPTZ` UTC defaults.
 
 ## 7. Remaining implementation plan
 
-1. Resolve the local `psycopg` / `libpq` Application Control blocker or use the
-    approved cloud Linux runtime; configure managed PostgreSQL secrets without
-    sharing credentials.
-2. Deploy from GitHub to Streamlit Community Cloud and verify schema
-    initialization, account creation, sign-in, and user isolation. Vercel is not
-    recommended for the native Streamlit runtime.
-3. Test duplicate usernames, invalid credentials, password hashing, and
-    user-isolation cases against PostgreSQL.
-4. Test virtual BUY, partial SELL, full SELL, cost basis, charges, realized P&L,
-   overselling rejection, and persistent history.
-5. Replace static Dashboard market numbers with verified live data or explicitly
-   show unavailable/delayed state.
-6. Add analysis persistence and personalized 3M/6M/1Y target-generation hooks.
-7. Complete every route smoke test and preserve a fresh screenshot of the login
-    and dashboard after design approval.
+1. Check Streamlit Cloud startup logs for successful schema initialization, then
+    use two test accounts to verify registration/sign-in and isolation of
+    watchlists, snapshots, actions, and virtual portfolios. The user reports
+    adding `DATABASE_URL` to Streamlit Secrets; do not request or inspect it.
+2. Resolve the local `psycopg` / `libpq` Application Control blocker or use the
+    approved cloud Linux runtime for live PostgreSQL integration checks.
+3. Consider RLS policies as defense in depth alongside the existing
+    user-scoped helpers.
+4. Test duplicate usernames, invalid credentials, password hashing, and virtual
+    BUY, partial/full SELL, cost basis, charges, realized P&L, overselling, and
+    persistent history against PostgreSQL.
+5. Add UI integration for user-context-aware analysis persistence and
+    personalized 3M/6M/1Y target generation; implement target outcome checks
+    against `price_history`.
+6. Replace static Dashboard market numbers with verified live data or explicitly
+    show unavailable/delayed state.
+7. Complete every route smoke test and preserve fresh screenshots of login and
+    dashboard after design approval.
 
 ## 8. QA checklist
 
-- [ ] `py -3 -m py_compile app.py dashboard.py database.py qa_browser_check.py`
+- [x] `py -3 -m py_compile app.py dashboard.py database.py qa_database_check.py qa_market_check.py`
+- [x] `py -3 qa_database_check.py` — 9 mocked database-helper tests passed.
+- [x] `py -3 qa_market_check.py` — 3 market-helper tests passed.
 - [ ] Start `streamlit run app.py` and verify no startup traceback.
 - [x] Capture and verify split-screen sign-in at desktop and mobile widths.
 - [ ] Create a user against PostgreSQL and confirm the database stores a bcrypt hash, not plaintext.

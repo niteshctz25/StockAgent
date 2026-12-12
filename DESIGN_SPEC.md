@@ -1,6 +1,6 @@
 # StockAgent Complete Design Specification
 
-Last updated: 2026-12-12
+Last updated: 2026-12-13
 
 This document records the visual design and component specification as implemented.
 It is a recovery and maintenance reference. Update it whenever a color, font,
@@ -249,6 +249,9 @@ Four metric cards:
 
 Virtual and real portfolio separation is communicated with a Streamlit info alert:
 “Virtual Portfolio and actual Groww holdings are tracked separately.”
+
+When the virtual summary query fails, all four metrics display “Unavailable”
+and an amber warning is shown instead of zero-valued results.
 
 ## 9. My Portfolio route
 
@@ -618,6 +621,16 @@ multi-user login and must not be re-enabled as a shared-password gate.
 - Informational: blue or muted info alert.
 - No data: route-specific information message.
 - API unavailable: warning or info message and fallback upload where available.
+- Virtual dashboard summary query failure: show an amber warning and render
+  “Unavailable” for all virtual summary metrics.
+- Virtual Portfolio route load failure: show a red error alert and stop rendering
+  that route rather than showing empty holdings/history as if no data existed.
+- Watchlist load failure: log the exception and show a generic warning.
+- Groww snapshot persistence failure: keep the current holdings visible and show
+  a warning that the snapshot was not saved.
+- Manual refresh: clear cached data and log a `MANUAL` refresh run with
+  `records_updated=0`; show a warning if run logging is unavailable. It does not
+  currently imply that market data was fetched and persisted.
 
 ### Data freshness
 

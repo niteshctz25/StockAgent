@@ -20,12 +20,12 @@ when the UI/design changes, and keep this index current when the backup contents
 change.
 
 Latest handoff: the public source repository is
-`https://github.com/niteshctz25/StockAgent`; `main` is pushed and verified.
-Local StockAgent QA passed, including three market-helper regression checks.
-The local server is running at `http://127.0.0.1:8503` without database or
-Groww credentials; the PostgreSQL login error is expected, and personal
-holdings were not accessed. See
-`DESIGN_AND_IMPLEMENTATION.md` for exact commands and current blockers.
+`https://github.com/niteshctz25/StockAgent`. Local Python compilation and
+focused QA passed: nine mocked PostgreSQL-helper checks and three
+market-helper checks. No live PostgreSQL connection or hosted user-isolation
+test was performed; personal holdings and the reported Streamlit secret were
+not accessed. See `DESIGN_AND_IMPLEMENTATION.md` for exact commands, the
+architecture flow, and remaining hosted-database checks.
 
 ## Current root sources
 
@@ -34,6 +34,7 @@ holdings were not accessed. See
 - Database access: `../database.py`
 - PostgreSQL schema: `../schema.sql`
 - Browser QA script: `../qa_browser_check.py`
+- Database-helper QA script: `../qa_database_check.py`
 - Market-helper QA script: `../qa_market_check.py`
 - Visual source assets: `../static/login-hero.svg`, `../static/login-terminal.svg`,
   and `../static/login-illustration.svg`

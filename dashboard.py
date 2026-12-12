@@ -51,6 +51,7 @@ try:
     else:
         st.session_state["database_status"] = "PostgreSQL not configured"
 except Exception as exc:
+    logging.exception("StockAgent PostgreSQL initialization failed")
     stockagent_db = None
     st.session_state["database_status"] = "Database unavailable"
 
@@ -833,14 +834,27 @@ with st.sidebar:
     st.divider()
     mode = st.segmented_control("Refresh mode", ["Morning", "Intraday", "Manual"], default=mode, key="refresh_mode")
     live_refresh = st.toggle("Enable live intraday refresh", value=(mode == "Intraday"))
+    refresh_error = st.session_state.pop("refresh_error", None)
+    if refresh_error:
+        st.warning(refresh_error)
     if st.button(":material/refresh: Refresh analysis", type="primary", width="stretch"):
         st.cache_data.clear()
         if stockagent_db and stockagent_db.database_url() and st.session_state.get("user_id"):
             try:
-                run_id = stockagent_db.start_refresh_run(st.session_state["user_id"], "MANUAL")
-                stockagent_db.finish_refresh_run(run_id, "SUCCESS", records_updated=1)
+                user_id = st.session_state["user_id"]
+                run_id = stockagent_db.start_refresh_run(user_id, "MANUAL")
+                stockagent_db.finish_refresh_run(
+                    user_id, run_id, "SUCCESS", records_updated=0
+                )
             except Exception:
-                pass
+                logging.exception("StockAgent manual refresh could not be logged")
+                st.session_state["refresh_error"] = (
+                    "Analysis refresh completed, but its run could not be saved."
+                )
+        else:
+            st.session_state["refresh_error"] = (
+                "Analysis refresh completed, but PostgreSQL is unavailable for run logging."
+            )
         st.rerun()
     if st.button(":material/logout: Sign out", width="stretch"):
         st.session_state.pop("user_id", None)
@@ -869,6 +883,7 @@ if category == "Dashboard":
     virtual_invested = 0.0
     virtual_value = 0.0
     active_positions = 0
+    virtual_summary_available = True
     if stockagent_db and stockagent_db.database_url() and st.session_state.get("user_id"):
         try:
             positions = stockagent_db.get_virtual_positions(st.session_state["user_id"])
@@ -880,13 +895,22 @@ if category == "Dashboard":
                 virtual_invested += cost
                 virtual_value += qty * float(current) if current is not None else cost
         except Exception:
-            pass
+            logging.exception("Could not load the dashboard virtual portfolio summary")
+            virtual_summary_available = False
     virtual_pnl = virtual_value - virtual_invested
     v1, v2, v3, v4 = st.columns(4)
-    v1.metric("Virtual invested", f"₹{virtual_invested:,.0f}", border=True)
-    v2.metric("Virtual value", f"₹{virtual_value:,.0f}", border=True)
-    v3.metric("Virtual P&L", f"₹{virtual_pnl:,.0f}", border=True)
-    v4.metric("Active virtual positions", active_positions, border=True)
+    if virtual_summary_available:
+        v1.metric("Virtual invested", f"₹{virtual_invested:,.0f}", border=True)
+        v2.metric("Virtual value", f"₹{virtual_value:,.0f}", border=True)
+        v3.metric("Virtual P&L", f"₹{virtual_pnl:,.0f}", border=True)
+        v4.metric("Active virtual positions", active_positions, border=True)
+    else:
+        st.warning("Virtual portfolio totals are unavailable because the database query failed.")
+        for metric, label in zip(
+            (v1, v2, v3, v4),
+            ("Virtual invested", "Virtual value", "Virtual P&L", "Active virtual positions"),
+        ):
+            metric.metric(label, "Unavailable", border=True)
     st.info("Virtual Portfolio and actual Groww holdings are tracked separately.", icon=":material/visibility:")
 
 if category == "Watchlist":
@@ -905,8 +929,9 @@ if category == "Watchlist":
                 st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch", alt="Saved watchlist")
             else:
                 st.info("No saved watchlist items yet.")
-        except Exception as exc:
-            st.warning(f"Could not load watchlist: {exc}")
+        except Exception:
+            logging.exception("Could not load the user watchlist")
+            st.warning("Your watchlist could not be loaded. Please try again later.")
     else:
         st.info("Configure DATABASE_URL to persist and isolate watchlists by user.")
 
@@ -969,7 +994,10 @@ if category == "My Portfolio":
                             float(pnl_value), float(pnl_pct),
                         )
                     except Exception:
-                        pass
+                        logging.exception("Groww portfolio snapshot could not be saved")
+                        st.warning(
+                            "Holdings are displayed, but the portfolio snapshot could not be saved."
+                        )
 
                 st.markdown(f"""
                 <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:14px 0">
@@ -1052,6 +1080,25 @@ if category == "My Portfolio":
             c1.metric("Invested", f"₹{portfolio.invested.sum():,.0f}", border=True)
             c2.metric("Current value", f"₹{portfolio.value.sum():,.0f}", border=True)
             c3.metric("Profit / loss", f"₹{portfolio.pnl.sum():,.0f}", border=True)
+            if stockagent_db and stockagent_db.database_url() and st.session_state.get("user_id"):
+                try:
+                    stockagent_db.save_portfolio_snapshot(
+                        st.session_state["user_id"], "groww_upload",
+                        portfolio.to_dict(orient="records"),
+                        float(portfolio.invested.sum()),
+                        float(portfolio.value.sum()),
+                        float(portfolio.pnl.sum()),
+                        float(
+                            portfolio.pnl.sum() / portfolio.invested.sum() * 100
+                            if portfolio.invested.sum()
+                            else 0
+                        ),
+                    )
+                except Exception:
+                    logging.exception("Uploaded Groww portfolio snapshot could not be saved")
+                    st.warning(
+                        "The uploaded portfolio is displayed, but its snapshot could not be saved."
+                    )
             st.dataframe(portfolio[["symbol", "qty", "avg", "price", "invested", "value", "pnl", "score", "target_1m", "stop_loss", "action"]], hide_index=True, width="stretch", alt="Portfolio holdings and TradeLens technical actions")
         except Exception as exc:
             st.error(f"Could not read the portfolio: {exc}", icon=":material/error:")
@@ -1083,7 +1130,6 @@ if category == "Stocks":
                 if stockagent_db and stockagent_db.database_url() and st.session_state.get("user_id"):
                     try:
                         stockagent_db.add_watchlist_item(st.session_state["user_id"], watch_symbol, watch_symbol, "STOCK")
-                        stockagent_db.record_user_action(st.session_state["user_id"], watch_symbol, "STOCK", "WATCH", user_note="Added from NSE scanner")
                         st.success(f"{watch_symbol} saved to your watchlist.")
                     except Exception as exc:
                         st.warning(f"Could not save watchlist item: {exc}")
@@ -1133,7 +1179,6 @@ if category == "ETFs":
                 if stockagent_db and stockagent_db.database_url() and st.session_state.get("user_id"):
                     try:
                         stockagent_db.add_watchlist_item(st.session_state["user_id"], watch_symbol, watch_symbol, "ETF")
-                        stockagent_db.record_user_action(st.session_state["user_id"], watch_symbol, "ETF", "WATCH", user_note="Added from NSE scanner")
                         st.success(f"{watch_symbol} saved to your watchlist.")
                     except Exception as exc:
                         st.warning(f"Could not save watchlist item: {exc}")
@@ -1312,7 +1357,6 @@ if category == "Market Intelligence":
                             if stockagent_db and stockagent_db.database_url() and st.session_state.get("user_id"):
                                 try:
                                     stockagent_db.add_watchlist_item(st.session_state["user_id"], watch_symbol, watch_symbol, "STOCK")
-                                    stockagent_db.record_user_action(st.session_state["user_id"], watch_symbol, "STOCK", "WATCH", user_note="Added from NSE screener")
                                     st.success(f"{watch_symbol} saved to your watchlist.")
                                 except Exception as exc:
                                     st.warning(f"Could not save watchlist item: {exc}")
@@ -1364,8 +1408,10 @@ if category == "Virtual Portfolio":
         try:
             virtual_positions = stockagent_db.get_virtual_positions(st.session_state["user_id"])
             virtual_transactions = stockagent_db.get_virtual_transactions(st.session_state["user_id"])
-        except Exception as exc:
-            st.warning(f"Could not load virtual portfolio: {exc}")
+        except Exception:
+            logging.exception("Could not load the virtual portfolio")
+            st.error("The virtual portfolio could not be loaded. Please try again later.")
+            st.stop()
     else:
         virtual_transactions = st.session_state.virtual_transactions
 
@@ -1465,8 +1511,11 @@ if category == "Virtual Portfolio":
                             float(brokerage), float(other_charges), notes,
                         )
                         st.success(f"Virtual purchase saved: {quantity:g} × {symbol} for ₹{total:,.2f}")
-                    except Exception as exc:
+                    except ValueError as exc:
                         st.error(f"Virtual purchase failed: {exc}")
+                    except Exception:
+                        logging.exception("Virtual purchase could not be saved")
+                        st.error("Virtual purchase could not be saved. Please try again later.")
                 else:
                     st.session_state.virtual_transactions.append({
                         "stock_symbol": symbol, "stock_name": symbol, "exchange": exchange,
@@ -1477,13 +1526,8 @@ if category == "Virtual Portfolio":
                     st.success(f"Virtual purchase saved locally: {quantity:g} × {symbol} for ₹{total:,.2f}")
 
     with sell_tab:
-        positions = []
-        if stockagent_db and stockagent_db.database_url() and st.session_state.get("user_id"):
-            try:
-                positions = stockagent_db.get_virtual_positions(st.session_state["user_id"])
-            except Exception:
-                positions = []
-        else:
+        positions = virtual_positions
+        if not (stockagent_db and stockagent_db.database_url() and st.session_state.get("user_id")):
             qty_by_symbol = {}
             cost_by_symbol = {}
             for tx in st.session_state.virtual_transactions:
@@ -1530,8 +1574,11 @@ if category == "Virtual Portfolio":
                             float(sell_charges), float(sell_other_charges), sell_notes,
                         )
                         st.success(f"Virtual sale saved: {sell_qty:g} × {position['symbol']}")
-                    except Exception as exc:
+                    except ValueError as exc:
                         st.error(f"Virtual sale failed: {exc}")
+                    except Exception:
+                        logging.exception("Virtual sale could not be saved")
+                        st.error("Virtual sale could not be saved. Please try again later.")
                 else:
                     st.session_state.virtual_transactions.append({
                         "stock_symbol": position["symbol"], "stock_name": position["stock_name"],
@@ -1545,13 +1592,8 @@ if category == "Virtual Portfolio":
             st.info("No active virtual holdings available to sell.")
 
     with holdings_tab:
-        positions = []
-        if stockagent_db and stockagent_db.database_url() and st.session_state.get("user_id"):
-            try:
-                positions = stockagent_db.get_virtual_positions(st.session_state["user_id"])
-            except Exception:
-                positions = []
-        else:
+        positions = virtual_positions
+        if not (stockagent_db and stockagent_db.database_url() and st.session_state.get("user_id")):
             qty_by_symbol = {}
             cost_by_symbol = {}
             for tx in st.session_state.virtual_transactions:
@@ -1592,13 +1634,8 @@ if category == "Virtual Portfolio":
             st.info("No active virtual holdings yet. Use the Buy tab to create a paper position.")
 
     with history_tab:
-        transactions = []
-        if stockagent_db and stockagent_db.database_url() and st.session_state.get("user_id"):
-            try:
-                transactions = stockagent_db.get_virtual_transactions(st.session_state["user_id"])
-            except Exception:
-                transactions = []
-        else:
+        transactions = virtual_transactions
+        if not (stockagent_db and stockagent_db.database_url() and st.session_state.get("user_id")):
             transactions = st.session_state.virtual_transactions
         if transactions:
             st.dataframe(pd.DataFrame(transactions), hide_index=True, width="stretch", alt="Virtual transaction history")
