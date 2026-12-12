@@ -27,6 +27,9 @@ test was performed; personal holdings and the reported Streamlit secret were
 not accessed. See `DESIGN_AND_IMPLEMENTATION.md` for exact commands, the
 architecture flow, and remaining hosted-database checks.
 
+The PostgreSQL implementation was pushed in commit `a8e989d`; the final
+handoff/reference synchronization is a follow-up commit on `main`.
+
 ## Current root sources
 
 - Entry point: `../app.py`

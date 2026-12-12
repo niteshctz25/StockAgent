@@ -242,6 +242,10 @@ ownership, but it does not prove a live PostgreSQL connection or two-account
 isolation. The user reported configuring the hosted `DATABASE_URL`; it was not
 inspected or tested.
 
+The implementation was pushed to `origin/main` in commit `a8e989d`; the remote
+branch was verified against that commit. The final status and documentation
+sync is published as a follow-up commit.
+
 ## 3. Target authentication page
 
 ### Overall layout
