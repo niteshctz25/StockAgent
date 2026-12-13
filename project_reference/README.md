@@ -34,8 +34,11 @@ handoff/reference synchronization is a follow-up commit on `main`.
 The user-provided live URL currently displays “Your app is waking up!”; owner
 Cloud logs identified Python 3.14.11 and a PyArrow 16.1 source-build failure.
 `requirements.txt` now uses pandas 2.3.3, PyArrow 23.0.1, and curl-cffi 0.14.0;
-Cloud rebuild verification is pending. Live Groww API sync has been removed;
-the app currently accepts per-user statement uploads only.
+Portfolio import and analysis code is published on `main` at `dd40e67`; live
+Groww API sync has been removed and the app accepts per-user statement uploads
+only. Streamlit Cloud deployment and scheduled workflow execution are not yet
+verified; the workflow needs private GitHub Actions secrets and the account
+variable before it can run successfully.
 
 ## Current root sources
 

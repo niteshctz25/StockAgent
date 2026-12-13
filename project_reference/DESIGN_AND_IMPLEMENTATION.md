@@ -170,6 +170,10 @@ Preserve these architectural constraints:
 - Both previously supplied XLSX files parsed locally as their expected
   statement types and produced finite totals. No values were emitted and no
   database write or external API call was made.
+- The implementation was published in `45487cb`; the remote Dev Container
+  commit `39092db` was preserved in merge commit `dd40e67`. `origin/main` was
+  verified at `dd40e67`. Cloud deployment and the scheduled workflow remain
+  unverified pending their respective hosted checks and private configuration.
 - Final handoff verification repeated Python compilation successfully. Browser
   QA initially could not connect because its temporary server was absent; after
   starting the server and confirming HTTP 200, all login checks passed and the

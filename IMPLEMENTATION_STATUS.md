@@ -45,6 +45,9 @@ project state at the time and may be superseded by later implementation.
 - Added focused parser, P&L, AI payload, refresh fallback, report persistence,
   and market-data regression checks. Updated the market tests to target
   `market_data.py`.
+- Published the implementation in commit `45487cb`. Integrated the unrelated
+  remote Dev Container commit `39092db` without overwriting it, pushed the
+  merge as `dd40e67`, and verified that `origin/main` matches `dd40e67`.
 
 ### QA
 
@@ -59,6 +62,9 @@ project state at the time and may be superseded by later implementation.
 - Streamlit `AppTest` smoke check — 0 uncaught exceptions; six login inputs and the expected database-unavailable alert rendered. Dotenv, database URL, and Gemini API key were disabled for this check.
 - Both previously supplied Groww XLSX statements parsed locally as their expected asset types, with finite totals; the check emitted no holding values and made no network request.
 - No live PostgreSQL connection, PostgreSQL import, hosted GitHub Action, or Gemini API request was run. The local psycopg driver remains blocked by Windows Application Control/libpq, so authenticated UI behavior and hosted schema migrations remain unverified.
+- Streamlit Cloud deployment after the push has not been checked. The scheduled
+  workflow is present on `main` but cannot refresh until its private secrets
+  and username variable are configured.
 
 ### Unresolved and first next step
 
