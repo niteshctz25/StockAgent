@@ -118,7 +118,8 @@ StockAgent is a Groww-inspired Indian market intelligence dashboard.
 - Sidebar brand title: 23 px.
 - Sidebar brand subtitle: 11 px.
 - Sidebar content uses full-width primary or secondary buttons.
-- Sidebar is navigation, AI assistant, refresh controls, and sign-out area.
+- Sidebar is navigation, AI assistant, My Portfolio refresh guidance, and
+  sign-out area. It has no periodic refresh control.
 
 ### Search and profile row
 
@@ -207,7 +208,7 @@ Navigation order:
 - Active route is stored in `st.session_state.active_nav`.
 - Clicking a route changes state and reruns the app.
 - Database status is rendered as a sidebar caption.
-- Full-width refresh, sign-out, and AI buttons use native Streamlit sizing.
+- Full-width sign-out and AI buttons use native Streamlit sizing.
 
 ### AI assistant card
 
@@ -423,9 +424,9 @@ Fields:
   - 50
   - 100
   - 200
-  - 500
-  - full NSE universe
-- Primary scan button.
+  - default: 100
+- Primary scan button starts analysis explicitly; results persist in the
+  session until the user starts another scan.
 - Ranked table columns:
   - symbol
   - price
@@ -445,6 +446,8 @@ Fields:
 
 - Title: “NSE ETF screener”.
 - Symbol search.
+- Universe scan size options: 50, 100, or 200; default: 100.
+- Scan button starts analysis explicitly; results persist in the session.
 - ETF universe is currently a short fallback universe.
 - Ranked table columns match the stock screener.
 - Watchlist action saves the symbol as `ETF`.
@@ -467,6 +470,10 @@ Fields:
   - NSE stock and ETF screener
   - Mutual fund performance
   - Sector and market trends
+- NSE screener scan size is 50, 100, or 200 symbols (default: 50); the
+  separate results limit controls only how many ranked rows are displayed.
+- A scan runs only after the user clicks its button; its result is retained in
+  session state rather than recomputed on every app rerun.
 - Sectors section is currently a placeholder.
 - Mutual-fund list uses MFAPI.
 - NAV chart height: 300 px.
@@ -630,7 +637,7 @@ multi-user login and must not be re-enabled as a shared-password gate.
 
 ### Data freshness
 
-- Live prices cache: 60 seconds.
+- Current-price data cache: 1 hour.
 - Market analysis cache: 5 minutes.
 - NSE universe cache: 24 hours.
 - ETF universe cache: 24 hours.

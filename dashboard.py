@@ -631,9 +631,6 @@ st.markdown(f"""
 </div>
 """, unsafe_allow_html=True)
 
-mode = st.session_state.get("refresh_mode", "Morning")
-live_refresh = mode == "Intraday"
-
 with st.sidebar:
     st.markdown("""
     <div style="text-align:center;padding-bottom:8px">
@@ -678,43 +675,13 @@ with st.sidebar:
         ai_dialog()
 
     st.divider()
-    mode = st.segmented_control("Refresh mode", ["Morning", "Intraday", "Manual"], default=mode, key="refresh_mode")
-    live_refresh = st.toggle("Enable live intraday refresh", value=(mode == "Intraday"))
-    refresh_error = st.session_state.pop("refresh_error", None)
-    if refresh_error:
-        st.warning(refresh_error)
-    if st.button(":material/refresh: Refresh analysis", type="primary", width="stretch"):
-        st.cache_data.clear()
-        if stockagent_db and stockagent_db.database_url() and st.session_state.get("user_id"):
-            try:
-                user_id = st.session_state["user_id"]
-                run_id = stockagent_db.start_refresh_run(user_id, "MANUAL")
-                stockagent_db.finish_refresh_run(
-                    user_id, run_id, "SUCCESS", records_updated=0
-                )
-            except Exception:
-                logging.exception("StockAgent manual refresh could not be logged")
-                st.session_state["refresh_error"] = (
-                    "Analysis refresh completed, but its run could not be saved."
-                )
-        else:
-            st.session_state["refresh_error"] = (
-                "Analysis refresh completed, but PostgreSQL is unavailable for run logging."
-            )
-        st.rerun()
+    st.caption("Refresh portfolio prices and AI analysis from My Portfolio.")
     if st.button(":material/logout: Sign out", width="stretch"):
         st.session_state.pop("user_id", None)
         st.session_state.pop("username", None)
         st.session_state.pop("full_name", None)
         st.session_state.pop("virtual_transactions", None)
         st.rerun()
-
-@st.fragment(run_every="60s" if live_refresh else None)
-def refresh_clock():
-    if live_refresh:
-        st.caption(f"Intraday refresh • {datetime.now(IST).strftime('%H:%M:%S IST')}")
-
-refresh_clock()
 
 category = st.session_state.active_nav
 
@@ -1123,18 +1090,35 @@ if category == "Stocks":
         universe = ["RELIANCE", "TCS", "HDFCBANK", "ICICIBANK", "INFY", "SBIN", "ITC", "LT"]
 
     search = st.text_input("Search symbol", placeholder="Example: RELIANCE", key="stock_search")
-    limit = st.selectbox("Universe scan size", [50, 100, 200, 500, len(universe)], index=2)
-    scan = st.button("Scan selected NSE universe", type="primary", width="content")
+    limit = st.selectbox("Universe scan size", [50, 100, 200], index=1)
+    st.caption(
+        f"Click scan to analyze up to {limit} matching symbols; search to narrow the list."
+    )
+    scan = st.button(
+        "Scan selected NSE universe",
+        key="stock_scan_button",
+        type="primary",
+        width="content",
+    )
 
-    if scan or st.session_state.get("market_scan"):
-        st.session_state.market_scan = True
+    if scan:
+        st.session_state.pop("stock_scan_result", None)
         symbols = _filter_universe(universe, search, limit)
-        result = analyse(tuple(symbols))
+        st.session_state["stock_scan_result"] = analyse(tuple(symbols))
+        st.session_state["stock_scan_details"] = {"limit": len(symbols)}
+
+    result = st.session_state.get("stock_scan_result")
+    if result is not None:
         if result.empty:
             st.warning("No stocks returned usable price history.")
         else:
             ranked = result.sort_values(["score", "month_pct"], ascending=False)
-            st.caption(f"{len(result)} stocks analyzed • prices as of {ranked.date.max()}")
+            details = st.session_state.get("stock_scan_details", {})
+            st.caption(
+                f"Last scan: {len(result)} stocks analyzed from up to "
+                f"{details.get('limit', len(result))} symbols • "
+                f"prices as of {ranked.date.max()}"
+            )
             st.dataframe(ranked[["symbol", "price", "today_pct", "month_pct", "rsi", "volatility_pct", "score", "target_1m", "stop_loss", "action"]].round(2), hide_index=True, width="stretch", alt="Ranked NSE stocks with technical score and risk levels")
 
             watch_symbol = st.selectbox("Add ranked stock to watchlist", ranked["symbol"].tolist(), key="watchlist_symbol")
@@ -1172,18 +1156,35 @@ if category == "ETFs":
         universe = ["NIFTYBEES", "BANKBEES", "JUNIORBEES", "GOLDBEES", "SILVERBEES"]
 
     search = st.text_input("Search symbol", placeholder="Example: NIFTYBEES", key="etf_search")
-    limit = st.selectbox("Universe scan size", [50, 100, 200, 500, len(universe)], index=2)
-    scan = st.button("Scan selected NSE universe", type="primary", width="content")
+    limit = st.selectbox("Universe scan size", [50, 100, 200], index=1)
+    st.caption(
+        f"Click scan to analyze up to {limit} matching symbols; search to narrow the list."
+    )
+    scan = st.button(
+        "Scan selected NSE universe",
+        key="etf_scan_button",
+        type="primary",
+        width="content",
+    )
 
-    if scan or st.session_state.get("market_scan"):
-        st.session_state.market_scan = True
+    if scan:
+        st.session_state.pop("etf_scan_result", None)
         symbols = _filter_universe(universe, search, limit)
-        result = analyse(tuple(symbols))
+        st.session_state["etf_scan_result"] = analyse(tuple(symbols))
+        st.session_state["etf_scan_details"] = {"limit": len(symbols)}
+
+    result = st.session_state.get("etf_scan_result")
+    if result is not None:
         if result.empty:
             st.warning("No ETFs returned usable price history.")
         else:
             ranked = result.sort_values(["score", "month_pct"], ascending=False)
-            st.caption(f"{len(result)} ETFs analyzed • prices as of {ranked.date.max()}")
+            details = st.session_state.get("etf_scan_details", {})
+            st.caption(
+                f"Last scan: {len(result)} ETFs analyzed from up to "
+                f"{details.get('limit', len(result))} symbols • "
+                f"prices as of {ranked.date.max()}"
+            )
             st.dataframe(ranked[["symbol", "price", "today_pct", "month_pct", "rsi", "volatility_pct", "score", "target_1m", "stop_loss", "action"]].round(2), hide_index=True, width="stretch", alt="Ranked NSE ETFs with technical score and risk levels")
 
             watch_symbol = st.selectbox("Add ranked ETF to watchlist", ranked["symbol"].tolist(), key="watchlist_symbol")
@@ -1224,37 +1225,65 @@ if category == "Market Intelligence":
         st.write("Quickly find trending stocks and ETFs based on technical analysis.")
         universe = nse_universe()
         search = st.text_input("Search symbol", placeholder="Example: RELIANCE", key="screener_search")
-        limit = st.slider("Results limit", 5, 100, 20, help="Max number of results to display")
-        scan_stocks = st.button("Scan NSE universe", type="primary", use_container_width=True)
+        scan_size = st.selectbox(
+            "Scan size", [50, 100, 200], index=0, key="screener_scan_size"
+        )
+        limit = st.slider(
+            "Results limit",
+            5,
+            100,
+            20,
+            key="screener_result_limit",
+            help="Max number of results to display",
+        )
+        st.caption(
+            f"Click scan to analyze up to {scan_size} matching symbols, not the full NSE universe."
+        )
+        scan_stocks = st.button(
+            "Scan NSE universe",
+            key="screener_scan_button",
+            type="primary",
+            width="stretch",
+        )
 
-        if scan_stocks or st.session_state.get("screener_scan"):
-            st.session_state.screener_scan = True
+        if scan_stocks:
+            st.session_state.pop("screener_scan_result", None)
             with st.spinner("Scanning NSE universe..."):
                 try:
-                    symbols = _filter_universe(universe, search, len(universe))
-                    result = analyse(tuple(symbols))
-                    if result.empty:
-                        st.warning("No stocks returned usable price history.")
-                    else:
-                        ranked = result.sort_values(["score", "month_pct"], ascending=False)
-                        if limit < len(ranked):
-                            ranked = ranked.head(limit)
-                        st.caption(f"{len(result)} stocks analyzed • showing top {len(ranked)}")
-                        st.dataframe(ranked[["symbol", "price", "today_pct", "month_pct", "rsi", "volatility_pct", "score", "target_1m", "stop_loss", "action"]].round(2), hide_index=True, width="stretch", alt="Ranked NSE stocks with technical score and risk levels")
-
-                        watch_symbol = st.selectbox("Add ranked stock to watchlist", ranked["symbol"].tolist(), key="watchlist_symbol_screener")
-                        if st.button("Watch selected stock", type="secondary", width="content"):
-                            if stockagent_db and stockagent_db.database_url() and st.session_state.get("user_id"):
-                                try:
-                                    stockagent_db.add_watchlist_item(st.session_state["user_id"], watch_symbol, watch_symbol, "STOCK")
-                                    st.success(f"{watch_symbol} saved to your watchlist.")
-                                except Exception as exc:
-                                    st.warning(f"Could not save watchlist item: {exc}")
-                            else:
-                                st.info("Configure DATABASE_URL to persist watchlists across sessions.")
-
+                    symbols = _filter_universe(universe, search, scan_size)
+                    st.session_state["screener_scan_result"] = analyse(tuple(symbols))
+                    st.session_state["screener_scan_details"] = {
+                        "query": search,
+                        "scanned": len(symbols),
+                    }
                 except Exception as exc:
                     st.error(f"Error analyzing NSE universe: {exc}", icon=":material/error:")
+
+        result = st.session_state.get("screener_scan_result")
+        if result is not None:
+            if result.empty:
+                st.warning("No stocks returned usable price history.")
+            else:
+                ranked = result.sort_values(["score", "month_pct"], ascending=False)
+                if limit < len(ranked):
+                    ranked = ranked.head(limit)
+                details = st.session_state.get("screener_scan_details", {})
+                st.caption(
+                    f"Last scan: {details.get('scanned', len(result))} stocks analyzed"
+                    f" • showing top {len(ranked)}; click scan again to apply changed inputs"
+                )
+                st.dataframe(ranked[["symbol", "price", "today_pct", "month_pct", "rsi", "volatility_pct", "score", "target_1m", "stop_loss", "action"]].round(2), hide_index=True, width="stretch", alt="Ranked NSE stocks with technical score and risk levels")
+
+                watch_symbol = st.selectbox("Add ranked stock to watchlist", ranked["symbol"].tolist(), key="watchlist_symbol_screener")
+                if st.button("Watch selected stock", type="secondary", width="content"):
+                    if stockagent_db and stockagent_db.database_url() and st.session_state.get("user_id"):
+                        try:
+                            stockagent_db.add_watchlist_item(st.session_state["user_id"], watch_symbol, watch_symbol, "STOCK")
+                            st.success(f"{watch_symbol} saved to your watchlist.")
+                        except Exception as exc:
+                            st.warning(f"Could not save watchlist item: {exc}")
+                    else:
+                        st.info("Configure DATABASE_URL to persist watchlists across sessions.")
 
     with st.expander("📊 Mutual fund performance", True):
         st.write("Analyze top-performing mutual funds and their risk metrics.")

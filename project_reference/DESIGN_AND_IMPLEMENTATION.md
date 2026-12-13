@@ -24,6 +24,7 @@ investment-intelligence application.
 | Scheduled refresh entry point | `morning_refresh.py` |
 | Weekday/manual refresh workflow | `.github/workflows/portfolio-refresh.yml` |
 | Browser smoke test | `qa_browser_check.py` |
+| Dashboard behavior check | `qa_dashboard_check.py` |
 | Database-helper regression test | `qa_database_check.py` |
 | Market-helper regression check | `qa_market_check.py` |
 | Portfolio/AI regression check | `qa_portfolio_check.py` |
@@ -70,6 +71,10 @@ Preserve these architectural constraints:
 - The sidebar currently uses `st.session_state.active_nav` for:
   Dashboard, My Portfolio, Virtual Portfolio, Stocks, ETFs, Mutual Funds,
   Market Intelligence, Watchlist, Settings.
+- Streamlit Cloud CPU mitigation removes the 60-second clock-only fragment and
+  the global cache-clearing refresh button. Stock, ETF, and Market Intelligence
+  scans are explicit, capped at 200 symbols, and retain results in session
+  state so ordinary widget reruns do not repeat analysis.
 - Existing stock/ETF scanning, candlestick chart, MFAPI NAV, user-uploaded
   Groww statement UI, watchlist read, and Settings UI remain in `dashboard.py`.
 - `portfolio_data.py` parses supported Groww stock and mutual-fund CSV/XLSX
@@ -419,11 +424,24 @@ the route design is deliberately updated.
 The previous sidebar has Dashboard, My Portfolio, Virtual Portfolio, Stocks,
 ETFs, Mutual Funds, Market Intelligence, Watchlist, Settings. Maintain that
 working route list while applying the visual refresh.
+- Current sidebar refresh guidance points users to My Portfolio. There is no
+  timer-based refresh toggle or global cache-clearing refresh button.
+
+### Screener behavior
+
+- Stocks and ETFs offer explicit scan sizes of 50, 100, or 200 (default 100).
+- Market Intelligence offers scan sizes of 50, 100, or 200 (default 50), plus
+  a separate maximum display-row control.
+- Scan results persist in the current Streamlit session; scans do not rerun
+  when unrelated widgets trigger a page rerun.
+- The UI labels these as partial scans (up to the selected count), not as a
+  full-universe ranking.
 
 ### Dashboard content
 
 - Main portfolio card title: “Groww portfolio”.
-- Refresh Analysis button.
+- Portfolio refresh controls are on My Portfolio; the sidebar directs users
+  there and has no periodic auto-refresh control.
 - Three portfolio summary metrics:
   - Current Value
   - Total Invested

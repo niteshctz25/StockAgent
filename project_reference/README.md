@@ -20,18 +20,21 @@ when the UI/design changes, and keep this index current when the backup contents
 change.
 
 Latest handoff: local Python compilation passed. Focused QA passed:
-`py -3 qa_portfolio_check.py` (9 tests), `py -3 qa_market_check.py` (4 tests),
-and `py -3 qa_database_check.py` (11 mocked database tests). Streamlit AppTest
-rendered the fail-closed login without uncaught exceptions. No live PostgreSQL
+`py -3 qa_dashboard_check.py` (2 AppTest-based dashboard tests),
+`py -3 qa_portfolio_check.py` (9 tests),
+`py -3 qa_market_check.py` (4 tests), and `py -3 qa_database_check.py`
+(11 mocked database tests). The local agent API rendered the fail-closed login
+without uncaught app exceptions. No live PostgreSQL
 import, Gemini request, or scheduled workflow was run; the supplied workbooks
 were parsed locally only. The local
 psycopg driver is blocked by Windows Application Control/libpq. See
 `DESIGN_AND_IMPLEMENTATION.md` for exact QA commands, privacy scope, known
-limits, and next steps.
+limits, CPU-throttle mitigation, and next steps. The UI has no 60-second timer,
+and market scans are explicit and capped at 200 symbols.
 
 The PostgreSQL implementation was pushed in commit `a8e989d`; the final
 handoff/reference synchronization is a follow-up commit on `main`.
-The user-provided live URL currently displays “Your app is waking up!”; owner
+The user-provided live URL previously displayed “Your app is waking up!”; owner
 Cloud logs identified Python 3.14.11 and a PyArrow 16.1 source-build failure.
 `requirements.txt` now uses pandas 2.3.3, PyArrow 23.0.1, and curl-cffi 0.14.0;
 Portfolio import and analysis code is published on `main` at `dd40e67`; live
