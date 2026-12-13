@@ -242,6 +242,31 @@ ownership, but it does not prove a live PostgreSQL connection or two-account
 isolation. The user reported configuring the hosted `DATABASE_URL`; it was not
 inspected or tested.
 
+### Current hosted deployment check
+
+- The user reports the app showed “in the oven” for about 14 hours and provided
+  `https://stockagent-commandcentre.streamlit.app/`.
+- The public page rendered “Your app is waking up!” rather than StockAgent. An
+  anonymous `curl.exe -sS -I --max-redirs 0` request returned HTTP 303 to
+  Streamlit’s app-auth path. Owner-only Cloud logs and the selected Python
+  version were not available, so the build/runtime failure is undiagnosed.
+- Current Community Cloud documentation says the default Python version is
+  3.12. PyArrow 16.1.0 provides CPython 3.12 wheels, but no CPython 3.13 wheels;
+  the app runtime is unknown, making this a conditional risk only.
+- The next step is to open the app in the Streamlit Cloud workspace, inspect
+  the Cloud logs around the first build/runtime error, and verify the Python
+  version. Redact database URLs and all credentials before sharing logs.
+
+### Public sign-up and Groww credentials
+
+The app's `groww_access_token()` reads app-wide `GROWW_*` secrets and does not
+scope token access to an authenticated user. Because sign-up is public, any
+signed-in user can reach the same Groww sync and holdings views if those global
+secrets are configured. Do not configure app-wide Groww credentials until the
+live sync has an owner allowlist or equivalent access control. This warning
+does not apply to `DATABASE_URL`, whose user data operations are scoped by
+authenticated user ID.
+
 The implementation was pushed to `origin/main` in commit `a8e989d`; the remote
 branch was verified against that commit. The final status and documentation
 sync is published as a follow-up commit.

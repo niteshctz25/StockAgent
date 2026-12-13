@@ -66,6 +66,11 @@ a completed or database-verified deployment.
 Never commit your holdings file or secrets. The AI button sends stock symbols and
 indicators to Google, not your quantities or amounts.
 
+The app is configured for public account sign-up. Groww credentials in
+Streamlit Secrets are application-wide, not per-user; do not configure Groww
+credentials for the public app until live sync is restricted to an approved
+owner account.
+
 ## Implementation handoff
 
 See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for completed changes,

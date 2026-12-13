@@ -74,6 +74,15 @@ This file is the project handoff record. Update it after every implementation se
   connection was opened.
 - These checks do not connect to PostgreSQL. The local psycopg import remains
   blocked by the Windows Application Control/libpq issue documented below.
+- Hosted URL check: `https://stockagent-commandcentre.streamlit.app/` displayed
+  “Your app is waking up!” instead of StockAgent. An anonymous
+  `curl.exe -sS -I --max-redirs 0 https://stockagent-commandcentre.streamlit.app/`
+  request returned HTTP 303 to Streamlit's app-auth path. Owner-only Cloud build
+  logs and the selected Python version were not available during this check.
+- Streamlit's current Community Cloud docs say Python 3.12 is the default.
+  PyArrow 16.1.0 has CPython 3.12 wheels but no CPython 3.13 wheels; the app's
+  selected runtime is unknown, so this is only a conditional build risk, not a
+  confirmed root cause.
 
 ### Unresolved and first next step
 
@@ -83,6 +92,10 @@ This file is the project handoff record. Update it after every implementation se
   that watchlists, snapshots, actions, and virtual trades remain isolated.
 - PostgreSQL RLS is not enabled, so isolation currently relies on scoped helper
   queries and their ownership checks.
+- Public sign-up users can reach Groww sync code that reads application-global
+  `GROWW_*` secrets. If those are configured, users could see the same Groww
+  account's holdings. Do not configure Groww credentials for the public app
+  until Groww access is restricted to an approved owner account.
 - `build_user_ai_context` is present, but AI recommendations are not wired to
   it: 3M/6M/1Y targets are not being generated/persisted by the UI and target
   outcomes are not compared against `price_history`.

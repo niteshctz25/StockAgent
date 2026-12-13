@@ -29,6 +29,10 @@ architecture flow, and remaining hosted-database checks.
 
 The PostgreSQL implementation was pushed in commit `a8e989d`; the final
 handoff/reference synchronization is a follow-up commit on `main`.
+The user-provided live URL currently displays “Your app is waking up!”; owner
+Cloud logs and its selected Python version are needed to diagnose the 14-hour
+startup. With public sign-up enabled, do not configure app-wide Groww
+credentials until live sync access is restricted to the owner.
 
 ## Current root sources
 
