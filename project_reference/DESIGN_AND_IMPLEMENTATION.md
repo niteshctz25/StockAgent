@@ -248,14 +248,19 @@ inspected or tested.
   `https://stockagent-commandcentre.streamlit.app/`.
 - The public page rendered “Your app is waking up!” rather than StockAgent. An
   anonymous `curl.exe -sS -I --max-redirs 0` request returned HTTP 303 to
-  Streamlit’s app-auth path. Owner-only Cloud logs and the selected Python
-  version were not available, so the build/runtime failure is undiagnosed.
-- Current Community Cloud documentation says the default Python version is
-  3.12. PyArrow 16.1.0 provides CPython 3.12 wheels, but no CPython 3.13 wheels;
-  the app runtime is unknown, making this a conditional risk only.
-- The next step is to open the app in the Streamlit Cloud workspace, inspect
-  the Cloud logs around the first build/runtime error, and verify the Python
-  version. Redact database URLs and all credentials before sharing logs.
+  Streamlit’s app-auth path.
+- User-provided Cloud logs confirm Python 3.14.11. The first dependency resolver
+  failed building `pyarrow==16.1.0` with `ModuleNotFoundError: pkg_resources`;
+  pip then fell back to a source archive for `pandas==2.2.3`.
+- `requirements.txt` now pins `pandas==2.3.3`, `pyarrow==23.0.1`, and
+  `curl-cffi==0.14.0`. PyPI provides CPython 3.14 Linux wheels for these
+  compiled dependencies; Streamlit 1.68.0 accepts the pandas/PyArrow versions.
+- A local `pip install --dry-run` resolved the full requirements under Python
+  3.12. A cross-target Python 3.14 Linux wheel dry-run passed for pandas, NumPy,
+  PyArrow, and curl-cffi. A completed Cloud rebuild is still pending.
+- Next: watch Cloud logs for a successful rebuild and app startup, then verify
+  the database and authentication flow. Share only fresh, redacted errors if
+  the dependency build still fails.
 
 ### Public sign-up and Groww credentials
 

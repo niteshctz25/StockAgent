@@ -49,6 +49,9 @@ This file is the project handoff record. Update it after every implementation se
 - Added `qa_database_check.py` for database-helper behavior without a live
   PostgreSQL connection. Documented the current architecture and data flow in
   `project_reference/DESIGN_AND_IMPLEMENTATION.md`.
+- Updated `requirements.txt` to `pandas==2.3.3`, `pyarrow==23.0.1`, and
+  `curl-cffi==0.14.0` after the hosted logs showed Python 3.14.11 and old
+  compiled dependencies without supported wheels.
 - Pushed implementation commit `a8e989d` to `origin/main`; the remote ref
   matched that commit immediately after push. The handoff update below is being
   published separately to keep the required project records synchronized.
@@ -78,18 +81,29 @@ This file is the project handoff record. Update it after every implementation se
   “Your app is waking up!” instead of StockAgent. An anonymous
   `curl.exe -sS -I --max-redirs 0 https://stockagent-commandcentre.streamlit.app/`
   request returned HTTP 303 to Streamlit's app-auth path. Owner-only Cloud build
-  logs and the selected Python version were not available during this check.
-- Streamlit's current Community Cloud docs say Python 3.12 is the default.
-  PyArrow 16.1.0 has CPython 3.12 wheels but no CPython 3.13 wheels; the app's
-  selected runtime is unknown, so this is only a conditional build risk, not a
-  confirmed root cause.
+  logs were subsequently provided by the user. They confirm Python 3.14.11,
+  failure building `pyarrow==16.1.0` with `ModuleNotFoundError: pkg_resources`,
+  then pip fallback trying to build `pandas==2.2.3` from an sdist.
+- PyPI metadata confirms `pandas==2.3.3` and `pyarrow==23.0.1` each publish
+  CPython 3.14 Linux wheels. Streamlit 1.68.0 accepts these versions.
+- `py -3 -m pip install --dry-run --ignore-installed -r requirements.txt` —
+  passed for the local Python 3.12 environment; this resolved the new pandas
+  and PyArrow wheels without installing them.
+- Python 3.14 Linux wheel dry-run — passed; all four compiled runtime
+  dependencies resolved to CPython 3.14 Linux wheels:
+  ```powershell
+  py -3 -m pip install --dry-run --ignore-installed --no-deps --only-binary=:all: --platform manylinux_2_28_x86_64 --platform manylinux2014_x86_64 --python-version 3.14 --implementation cp --abi cp314 pandas==2.3.3 numpy==2.5.5 pyarrow==23.0.1 curl-cffi==0.14.0
+  ```
+- `py -3 -m py_compile app.py dashboard.py database.py qa_database_check.py qa_market_check.py` — passed after the dependency update.
+- `py -3 qa_database_check.py` — 9 tests passed; `py -3 qa_market_check.py` —
+  3 tests passed.
 
 ### Unresolved and first next step
 
-- The user reported adding `DATABASE_URL` to Streamlit Secrets; the secret was
-  not read, exposed, or tested. First, check the deployed app’s startup logs
-  and confirm schema initialization, then create two test accounts and verify
-  that watchlists, snapshots, actions, and virtual trades remain isolated.
+- The dependency fix is not yet verified by a completed Cloud rebuild. First,
+  check the app logs after the pushed requirements change; after it starts,
+  confirm schema initialization and test two-account isolation. The reported
+  `DATABASE_URL` secret was not read, exposed, or tested.
 - PostgreSQL RLS is not enabled, so isolation currently relies on scoped helper
   queries and their ownership checks.
 - Public sign-up users can reach Groww sync code that reads application-global
