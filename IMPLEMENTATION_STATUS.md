@@ -41,6 +41,7 @@ project state at the time and may be superseded by later implementation.
   router at the repository root as the Streamlit entry points.
 - Added focused quote-shape/missing-data tests and updated dashboard AppTests
   for search routing and explicit scans.
+- Committed the restructuring as `0ede656` and pushed it to `origin/main`.
 
 ### QA
 

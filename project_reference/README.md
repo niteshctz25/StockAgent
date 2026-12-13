@@ -36,6 +36,9 @@ symbols.
 The latest CPU-throttle mitigation and synchronized QA handoff were pushed to
 `main` in commit `fab8d29`. Previous commits contain the PostgreSQL and
 portfolio-import implementation.
+The dashboard module extraction and grouped QA scripts were pushed to `main` in
+commit `0ede656` after 30 regression tests, Python compilation, TOML parsing,
+and `git diff --check` passed.
 The user-provided live URL previously displayed “Your app is waking up!”; owner
 Cloud logs identified Python 3.14.11 and a PyArrow 16.1 source-build failure.
 `requirements.txt` now uses pandas 2.3.3, PyArrow 23.0.1, and curl-cffi 0.14.0;

@@ -284,6 +284,9 @@ Preserve these architectural constraints:
   registration, sign-in, and user isolation.
 - The 2026-12-13 local stock-search fixes and `qa_market_check.py` are included
   in the update to `main`.
+- The sky-blue dashboard work, `ui/` module extraction, and grouped `tests/`
+  were pushed to `main` in commit `0ede656`; all 30 focused regression tests
+  passed before publication.
 
 ## 2.3 PostgreSQL persistence and request flow
 
