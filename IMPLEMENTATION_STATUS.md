@@ -23,6 +23,43 @@ This file is the project handoff record. Update it after every implementation se
 - Current run mode: Streamlit single-page application using `st.session_state.active_nav`
 - Recommended hosting: GitHub source repository, Streamlit Community Cloud app, and managed PostgreSQL (provider-neutral; Neon is the suggested starting point)
 
+## 2026-12-13 Streamlit Python 3.14 deployment fix
+
+### Completed
+
+- Updated `requirements.txt` to `pandas==2.3.3`, `pyarrow==23.0.1`, and
+  `curl-cffi==0.14.0` to address the Cloud log's Python 3.14.11 dependency
+  build failures.
+- Updated `project_reference/DESIGN_AND_IMPLEMENTATION.md` and
+  `project_reference/README.md` with the dependency fix, current deployment
+  verification status, and public-signup/Groww warning.
+- Committed as `d060daa` and pushed to `origin/main`. `git ls-remote` reported
+  the same commit as local `HEAD`; worktree was clean.
+
+### QA
+
+- `py -3 -m py_compile app.py dashboard.py database.py qa_database_check.py qa_market_check.py` — passed.
+- `py -3 qa_database_check.py` — 9 tests passed.
+- `py -3 qa_market_check.py` — 3 tests passed.
+- `py -3 -m pip install --dry-run --ignore-installed -r requirements.txt` — passed for local Python 3.12.
+- `py -3 -m pip install --dry-run --ignore-installed --no-deps --only-binary=:all: --platform manylinux_2_28_x86_64 --platform manylinux2014_x86_64 --python-version 3.14 --implementation cp --abi cp314 pandas==2.3.3 numpy==2.5.5 pyarrow==23.0.1 curl-cffi==0.14.0` — passed; all four compiled packages resolved to CPython 3.14 Linux wheels.
+- `git --no-pager diff --cached --check` — passed before commit.
+- `git ls-remote origin refs/heads/main` — returned
+  `d060daad23d4affa766742292979f25d51d2aa43`, matching local `HEAD`.
+- `git status --short --branch` — `## main...origin/main` (clean) before this
+  handoff update.
+- Public URL fetch — unable to verify app startup because it redirected to
+  Streamlit's app-auth path and then exceeded the fetch tool's redirect limit.
+
+### Unresolved and first next step
+
+- Cloud rebuild and startup remain unverified. First, inspect the latest
+  Streamlit Community Cloud build logs for the deployment triggered by
+  `d060daa`; if it succeeds, verify schema initialization and test two-account
+  isolation.
+- The app is accessible by URL with public sign-up. Keep app-wide `GROWW_*`
+  credentials unset until sync access is restricted to an approved owner.
+
 ## 2026-12-13 PostgreSQL persistence flow and QA
 
 ### Completed
@@ -52,9 +89,9 @@ This file is the project handoff record. Update it after every implementation se
 - Updated `requirements.txt` to `pandas==2.3.3`, `pyarrow==23.0.1`, and
   `curl-cffi==0.14.0` after the hosted logs showed Python 3.14.11 and old
   compiled dependencies without supported wheels.
-- Pushed implementation commit `a8e989d` to `origin/main`; the remote ref
-  matched that commit immediately after push. The handoff update below is being
-  published separately to keep the required project records synchronized.
+- Pushed implementation commit `a8e989d` to `origin/main`; later commits
+  synchronized the required project records. The latest hosted dependency fix
+  is recorded in the section above.
 
 ### QA
 
