@@ -32,8 +32,9 @@ psycopg driver is blocked by Windows Application Control/libpq. See
 limits, CPU-throttle mitigation, and next steps. The UI has no 60-second timer,
 and market scans are explicit and capped at 200 symbols.
 
-The PostgreSQL implementation was pushed in commit `a8e989d`; the final
-handoff/reference synchronization is a follow-up commit on `main`.
+The latest CPU-throttle mitigation and synchronized QA handoff were pushed to
+`main` in commit `fab8d29`. Previous commits contain the PostgreSQL and
+portfolio-import implementation.
 The user-provided live URL previously displayed “Your app is waking up!”; owner
 Cloud logs identified Python 3.14.11 and a PyArrow 16.1 source-build failure.
 `requirements.txt` now uses pandas 2.3.3, PyArrow 23.0.1, and curl-cffi 0.14.0;

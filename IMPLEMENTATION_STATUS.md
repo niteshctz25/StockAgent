@@ -22,9 +22,11 @@ project state at the time and may be superseded by later implementation.
   limited to 50/100/200 symbols, and scan results persist in the current
   Streamlit session instead of repeating analysis on unrelated reruns.
 - Added `qa_dashboard_check.py` to verify that stock analysis happens only
-  after a scan click and does not repeat when another widget changes.
+  after a scan click, remains bounded in Market Intelligence, and does not
+  repeat when another widget changes.
 - Updated `README.md`, `DESIGN_SPEC.md`, and the project-reference guide to
   reflect the current refresh and screener behavior.
+- Committed as `fab8d29` and pushed to `main`.
 
 ### QA
 
@@ -45,8 +47,8 @@ project state at the time and may be superseded by later implementation.
 - The hosting warning explicitly reports CPU throttling; it does not indicate a
   database-storage quota issue. The precise source of the earlier CPU use
   cannot be confirmed without Streamlit Cloud resource logs.
-- First next step: publish this mitigation to the deployed app, wait for the
-  displayed cooldown to expire, and check whether CPU throttling recurs.
+- First next step: wait for Streamlit Cloud to deploy `fab8d29`, let the
+  displayed cooldown expire, then check whether CPU throttling recurs.
 - If it recurs, inspect Streamlit Cloud resource logs and consider whether
   other users or repeated portfolio-refresh actions contribute. No live Cloud
   deployment or PostgreSQL workload was tested in this session.
