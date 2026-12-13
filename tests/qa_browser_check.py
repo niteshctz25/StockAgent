@@ -97,7 +97,7 @@ with sync_playwright() as playwright:
         "ILLUSTRATION_LOADED": illustration_loaded,
         "ILLUSTRATION_HAS_ACCESSIBLE_NAME": illustration_has_alt,
         "SIGN_IN_AND_CREATE_TABS": tab_controls_present,
-        "SEGMENTED_TAB_BACKGROUND": segmented_background == "rgb(241, 245, 249)",
+        "SEGMENTED_TAB_BACKGROUND": segmented_background == "rgb(239, 246, 255)",
         "SEGMENTED_TABS_EQUAL_WIDTH": segmented_tabs_equal_width,
         "DATABASE_GATE_FAILS_CLOSED": database_gate_consistent,
         "CREATE_ACCOUNT_FIELDS": create_account_fields,

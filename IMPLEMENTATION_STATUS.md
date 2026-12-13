@@ -11,6 +11,58 @@ This file is the project handoff record. Update it after every implementation se
 The newest dated section is authoritative; older dated sections preserve the
 project state at the time and may be superseded by later implementation.
 
+## 2026-12-13 Sky-blue dashboard redesign and QA organization
+
+### Completed
+
+- Updated `.streamlit/config.toml` to the light sky-blue palette and restyled
+  the split-screen sign-in to use pale blue artwork and a white sign-in panel.
+  Existing database-backed sign-in and account creation remain unchanged; no
+  fake remember-me or password-reset controls were added.
+- Added `market_index_quotes()` in `market_data.py`. The dashboard now displays
+  NIFTY 50, SENSEX, and NIFTY BANK quotes from Yahoo Finance, cached for five
+  minutes, with daily change and data date. Unavailable data is labeled instead
+  of replaced with static sample prices or an unsupported market-open status.
+- Reworked the authenticated dashboard to use the signed-in user's saved
+  Groww holdings and separate virtual paper-trading summaries. Portfolio data
+  remains user-scoped, and virtual positions are not mixed with real holdings.
+- Reduced sidebar navigation to Dashboard, My Portfolio, Virtual Portfolio,
+  Market Intelligence, Watchlist, and Settings. Stock/ETF research and mutual
+  fund performance remain under Market Intelligence; saved portfolio holdings
+  use internal All holdings, Stocks, ETFs, and Mutual funds tabs.
+- Connected global search to Market Intelligence without starting a scan until
+  the user explicitly clicks the scan button. Replaced the placeholder AI
+  response dialog with navigation to the saved portfolio analysis.
+- Split the former monolithic `dashboard.py` into focused `ui/` modules:
+  `auth.py`, `layout.py`, `data.py`, `dashboard_page.py`, `portfolio.py`,
+  `market_intelligence.py`, and `virtual_portfolio.py`. `dashboard.py` now
+  handles configuration, authentication gating, and route dispatch.
+- Grouped QA scripts in `tests/`; kept `app.py` and the small `dashboard.py`
+  router at the repository root as the Streamlit entry points.
+- Added focused quote-shape/missing-data tests and updated dashboard AppTests
+  for search routing and explicit scans.
+
+### QA
+
+- `python -m unittest tests.qa_market_check tests.qa_dashboard_check tests.qa_database_check tests.qa_portfolio_check` — passed, 30 tests.
+- `python -m py_compile app.py dashboard.py database.py market_data.py portfolio_data.py portfolio_refresh.py morning_refresh.py ui\__init__.py ui\constants.py ui\auth.py ui\data.py ui\layout.py ui\dashboard_page.py ui\portfolio.py ui\market_intelligence.py ui\virtual_portfolio.py tests\qa_browser_check.py tests\qa_dashboard_check.py tests\qa_database_check.py tests\qa_market_check.py tests\qa_portfolio_check.py` — passed.
+- `.streamlit\config.toml` parsed successfully with Python `tomllib`.
+- `git --no-pager diff --check` — passed.
+- Browser screenshot QA was not run; authenticated live PostgreSQL behavior
+  remains unverified because the local psycopg/libpq runtime is blocked by
+  Windows Application Control.
+
+### Unresolved and first next step
+
+- ETF classification within Groww stock exports is heuristic (name/symbol
+  matching for ETF/BEES); unmatched ETFs may remain in Stocks. The importer
+  does not add or rewrite asset types in saved holdings.
+- Yahoo Finance quotes may be delayed or unavailable; no NSE holiday calendar
+  is used to label market-open status.
+- First next step: run the app on its hosted environment and visually verify
+  the authenticated dashboard and saved portfolio tabs with a test account.
+  Do not use real account credentials or holdings for screenshots.
+
 ## 2026-12-13 Streamlit CPU throttle mitigation
 
 ### Completed

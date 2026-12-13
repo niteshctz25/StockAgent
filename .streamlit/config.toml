@@ -1,17 +1,26 @@
 [theme]
 base = "light"
-primaryColor = "#00A8FF"
-backgroundColor = "#F4F8FB"
+primaryColor = "#0284C7"
+backgroundColor = "#F8FBFF"
 secondaryBackgroundColor = "#FFFFFF"
-textColor = "#0B1F33"
-borderColor = "#DDE7EF"
+textColor = "#0F172A"
+borderColor = "#DBEAFE"
 font = "sans-serif"
-baseRadius = "12px"
+baseRadius = "16px"
 buttonRadius = "10px"
 showSidebarBorder = true
 showWidgetBorder = true
-chartCategoricalColors = ["#00A8FF", "#0878C9", "#12B886", "#FF922B", "#F06595", "#845EF7"]
+chartCategoricalColors = ["#0284C7", "#2563EB", "#059669", "#F59E0B", "#E11D48", "#7C3AED"]
 paddingTop = "1rem"
+
+[theme.sidebar]
+backgroundColor = "#F4F9FF"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#0F172A"
+codeTextColor = "#0F172A"
+borderColor = "#DBEAFE"
+primaryColor = "#2563EB"
+linkColor = "#0284C7"
 
 [server]
 enableStaticServing = true

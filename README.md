@@ -2,6 +2,17 @@
 
 ## Live market dashboard
 
+- The authenticated shell uses a light sky-blue theme and a global quote strip
+  for NIFTY 50, SENSEX, and NIFTY BANK. Quotes come from Yahoo Finance, are
+  cached for five minutes, and may be delayed; unavailable quotes are labeled
+  instead of replaced with sample values.
+- The sidebar contains Dashboard, My Portfolio, Virtual Portfolio, Market
+  Intelligence, Watchlist, and Settings. Stock/ETF research and mutual-fund
+  performance are grouped under Market Intelligence. Saved holdings have
+  All holdings, Stocks, ETFs, and Mutual funds tabs.
+- Dashboard portfolio totals come from the signed-in user's saved Groww
+  statements. Virtual paper-trading totals remain separate. The global search
+  opens Market Intelligence and does not start a scan automatically.
 - Uses 5-minute NSE candles for the latest available market price.
 - Caches current-price data for 1 hour and technical analysis for 5 minutes;
   data refreshes on a user-initiated portfolio update or scheduled run, not on
@@ -27,6 +38,17 @@
 Create a user from the sign-in page. Authentication and user data require a
 reachable PostgreSQL database; the app does not grant access through a shared
 dashboard password when PostgreSQL is unavailable.
+
+## Source layout
+
+- `app.py` is the Streamlit launch entry point.
+- `dashboard.py` loads configuration, enforces the auth gate, and dispatches
+  the selected route.
+- `ui/` contains the focused auth, layout, cached data, dashboard, portfolio,
+  market-intelligence, and virtual-portfolio modules.
+- Shared database, market-analysis, portfolio-data, and refresh modules remain
+  at the root for the app and scheduled GitHub Actions runner.
+- `tests/` contains the automated regression and AppTest checks.
 
 ## Persistence and data flow
 
@@ -84,6 +106,11 @@ amounts.
 See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for completed changes,
 verification results, login-design recovery details, known blockers, and the
 exact remaining implementation plan.
+
+Automated regression and AppTest checks are grouped under `tests/`. Run the
+unit and dashboard checks from the repository root with:
+
+       py -3 -m unittest tests.qa_market_check tests.qa_dashboard_check tests.qa_database_check tests.qa_portfolio_check
 
 See [DESIGN_SPEC.md](DESIGN_SPEC.md) for exact colors, dimensions, typography,
 spacing, component states, route layouts, responsive rules, and login recovery

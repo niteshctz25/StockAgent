@@ -13,6 +13,11 @@ import yfinance as yf
 
 _NSE_EQUITIES_URL = "https://archives.nseindia.com/content/equities/EQUITY_L.csv"
 _NSE_HEADERS = {"User-Agent": "Mozilla/5.0"}
+_MARKET_INDEX_TICKERS = {
+    "NIFTY 50": "^NSEI",
+    "SENSEX": "^BSESN",
+    "NIFTY BANK": "^NSEBANK",
+}
 _ANALYSIS_COLUMNS = [
     "symbol", "price", "today_pct", "month_pct", "six_month_pct",
     "return_1m_pct", "return_2m_pct", "return_3m_pct", "return_6m_pct",
@@ -290,6 +295,57 @@ def latest_stock_prices(symbols: Iterable[str]) -> dict[str, float]:
             if not close.empty and np.isfinite(close.iloc[-1]):
                 result[symbol] = float(close.iloc[-1])
     return result
+
+
+def _index_close_series(frame: pd.DataFrame, ticker: str) -> pd.Series:
+    if not isinstance(frame, pd.DataFrame):
+        return pd.Series(dtype="float64")
+    if isinstance(frame.columns, pd.MultiIndex):
+        for column in ((ticker, "Close"), ("Close", ticker)):
+            if column in frame.columns:
+                values = frame[column]
+                if isinstance(values, pd.DataFrame):
+                    values = values.iloc[:, 0]
+                numeric = pd.to_numeric(values, errors="coerce")
+                return numeric[np.isfinite(numeric)].dropna()
+        return pd.Series(dtype="float64")
+    if "Close" not in frame.columns:
+        return pd.Series(dtype="float64")
+    values = frame["Close"]
+    if isinstance(values, pd.DataFrame):
+        values = values.iloc[:, 0]
+    numeric = pd.to_numeric(values, errors="coerce")
+    return numeric[np.isfinite(numeric)].dropna()
+
+
+def market_index_quotes() -> dict[str, dict[str, float | str | None]]:
+    frame = yf.download(
+        list(_MARKET_INDEX_TICKERS.values()),
+        period="5d",
+        interval="1d",
+        group_by="ticker",
+        auto_adjust=True,
+        progress=False,
+        threads=False,
+    )
+    if not isinstance(frame, pd.DataFrame):
+        return {}
+    if not isinstance(frame.columns, pd.MultiIndex) and len(_MARKET_INDEX_TICKERS) > 1:
+        return {}
+    quotes: dict[str, dict[str, float | str | None]] = {}
+    for label, ticker in _MARKET_INDEX_TICKERS.items():
+        close = _index_close_series(frame, ticker)
+        if close.empty or not np.isfinite(close.iloc[-1]):
+            continue
+        change_pct = None
+        if len(close) >= 2 and close.iloc[-2] != 0:
+            change_pct = float((close.iloc[-1] / close.iloc[-2] - 1) * 100)
+        quotes[label] = {
+            "price": float(close.iloc[-1]),
+            "change_pct": change_pct,
+            "as_of": str(close.index[-1].date()),
+        }
+    return quotes
 
 
 def benchmark_metrics() -> dict[str, float | str]:

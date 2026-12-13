@@ -15,7 +15,15 @@ investment-intelligence application.
 | Area | Source |
 |---|---|
 | Streamlit entry point | `app.py` |
-| Main UI and route rendering | `dashboard.py` |
+| Root configuration and route dispatch | `dashboard.py` |
+| Login and account creation UI | `ui/auth.py` |
+| Shared Streamlit shell and navigation | `ui/layout.py` |
+| Cached market-data access | `ui/data.py` |
+| Dashboard overview | `ui/dashboard_page.py` |
+| Groww import and AI report UI | `ui/portfolio.py` |
+| Stock/ETF and fund research | `ui/market_intelligence.py` |
+| Paper-trading UI | `ui/virtual_portfolio.py` |
+| Shared UI timezone | `ui/constants.py` |
 | PostgreSQL persistence | `database.py` |
 | PostgreSQL schema | `schema.sql` |
 | Statement parsing and AI payload validation | `portfolio_data.py` |
@@ -23,11 +31,11 @@ investment-intelligence application.
 | Portfolio refresh orchestration | `portfolio_refresh.py` |
 | Scheduled refresh entry point | `morning_refresh.py` |
 | Weekday/manual refresh workflow | `.github/workflows/portfolio-refresh.yml` |
-| Browser smoke test | `qa_browser_check.py` |
-| Dashboard behavior check | `qa_dashboard_check.py` |
-| Database-helper regression test | `qa_database_check.py` |
-| Market-helper regression check | `qa_market_check.py` |
-| Portfolio/AI regression check | `qa_portfolio_check.py` |
+| Browser smoke test | `tests/qa_browser_check.py` |
+| Dashboard behavior check | `tests/qa_dashboard_check.py` |
+| Database-helper regression test | `tests/qa_database_check.py` |
+| Market-helper regression check | `tests/qa_market_check.py` |
+| Portfolio/AI regression check | `tests/qa_portfolio_check.py` |
 | Login visual source | `project_reference/assets/LoginPage.png` |
 | Active login illustration | `static/login-illustration.svg`, backed up under `project_reference/assets/` |
 | Legacy illustration assets | `static/login-hero.svg`, `static/login-terminal.svg` |
@@ -60,8 +68,11 @@ Preserve these architectural constraints:
 
 ### Present in source
 
-- `dashboard.py` contains the active database-backed split-screen login and
-  account-creation gate. `app.py` is its thin entry point.
+- `dashboard.py` is the root route coordinator; `app.py` is the Streamlit
+  entry point. User interface responsibilities are split into focused modules
+  under `ui/`.
+- `ui/auth.py` contains the active database-backed split-screen login and
+  account-creation gate.
 - `database.py` hashes account passwords with bcrypt and resolves authenticated
   UUID user IDs; unavailable PostgreSQL does not permit a local/shared-user
   bypass. Optional bootstrap accounts require explicit `APP_USERNAME` and
@@ -69,14 +80,18 @@ Preserve these architectural constraints:
 - The login design is based on `assets/LoginPage.png`; the active transparent
   analyst/trend illustration is `assets/login-illustration.svg`.
 - The sidebar currently uses `st.session_state.active_nav` for:
-  Dashboard, My Portfolio, Virtual Portfolio, Stocks, ETFs, Mutual Funds,
-  Market Intelligence, Watchlist, Settings.
+  Dashboard, My Portfolio, Virtual Portfolio, Market Intelligence, Watchlist,
+  and Settings. Stock/ETF research and public mutual-fund analysis remain under
+  Market Intelligence; saved holdings use internal asset tabs.
 - Streamlit Cloud CPU mitigation removes the 60-second clock-only fragment and
   the global cache-clearing refresh button. Stock, ETF, and Market Intelligence
   scans are explicit, capped at 200 symbols, and retain results in session
   state so ordinary widget reruns do not repeat analysis.
-- Existing stock/ETF scanning, candlestick chart, MFAPI NAV, user-uploaded
-  Groww statement UI, watchlist read, and Settings UI remain in `dashboard.py`.
+- `ui/market_intelligence.py` owns stock/ETF scanning, candlestick charts, and
+  MFAPI research; `ui/portfolio.py` owns Groww imports, holdings, and AI report
+  display; `ui/virtual_portfolio.py` owns paper-trading screens.
+- `ui/data.py` contains cached Streamlit adapters for shared market-data
+  functions and external market/fund data.
 - `portfolio_data.py` parses supported Groww stock and mutual-fund CSV/XLSX
   exports, computes local cost-basis P&L, and filters AI inputs and responses.
 - `market_data.py` owns shared NSE security lookup, daily analysis, intraday
@@ -84,9 +99,10 @@ Preserve these architectural constraints:
 - `portfolio_refresh.py` refreshes each signed-in user's saved imports,
   snapshots and analysis reports; `morning_refresh.py` selects one account by
   configured username for the GitHub Actions runner.
-- The My Portfolio and Mutual Funds routes allow uploading one stock and one
-  mutual-fund statement, show separate saved holdings and local P&L, and expose
-  manual pre-market/intraday refresh buttons plus the latest AI report.
+- The My Portfolio route allows uploading one stock and one mutual-fund
+  statement, shows separate saved holdings and local P&L, and exposes manual
+  pre-market/intraday refresh buttons plus the latest AI report. Market
+  Intelligence owns public fund-performance and stock/ETF research views.
 - `schema.sql` now includes `portfolio_imports`, `portfolio_ai_reports`, and
   1M/2M/3M/6M/1Y target fields.
 - Stock and ETF search now filters the NSE symbol universe before applying the
@@ -113,6 +129,19 @@ Preserve these architectural constraints:
   Failures are surfaced without treating an unsuccessful write as success.
 - The virtual portfolio UI has buy, sell, holdings, and history tabs, summary
   metrics, charges, and a realized-P&L history chart.
+- The dashboard uses a light sky-blue theme, a five-minute cached Yahoo Finance
+  index quote strip, and the authenticated user's saved Groww portfolio totals.
+  Delayed or missing market data is labeled; market-open status is not inferred.
+- My Portfolio displays All holdings, Stocks, ETFs, and Mutual funds tabs.
+  ETF display classification is a name/symbol heuristic only; saved asset
+  types and database rows are not changed.
+- Global search routes to Market Intelligence and prefills the search input.
+  Analysis still starts only after the user presses the scan button. The
+  sidebar portfolio-analysis button navigates to saved reports instead of
+  showing a placeholder AI response.
+- QA scripts are grouped under `tests/`; root `app.py` and `dashboard.py`
+  remain the launch path and route coordinator. Backend Python modules remain
+  at the root for app and scheduled-workflow imports.
 - Groww API/TOTP sync helpers and their dependencies have been removed from the
   current app. Only uploaded statements are supported until any future live
   sync is tied to an approved user identity.
@@ -121,9 +150,9 @@ Preserve these architectural constraints:
 ### Active login state
 
 - The auth gate is implemented in `dashboard.py`; `app.py` executes that file.
-- It has the split-screen design, Sign In / Create Account tabs, username and
-  password fields, registration validation, and bcrypt-backed PostgreSQL
-  authentication.
+- It has the split-screen light sky-blue design, Sign In / Create Account tabs,
+  username and password fields, registration validation, and bcrypt-backed
+  PostgreSQL authentication.
 - A database-authenticated UUID is required before rendering user-owned data.
   If the database cannot initialize, the page displays an error and disables
   both submit actions; it does not fall back to a shared password or `"local"`
@@ -132,6 +161,25 @@ Preserve these architectural constraints:
   control. No social sign-in or remember-me checkbox is present.
 - The previous centered, single-password page in `app.py` is inactive history;
   do not restore it.
+
+### Sky-blue dashboard design and QA organization
+
+- `.streamlit/config.toml` sets a light theme (`#F8FBFF` background,
+  `#0284C7` primary, `#0F172A` text, `#DBEAFE` borders) and a pale-blue sidebar.
+- The login keeps the existing authentication flow while changing the dark
+  story panel to pale blue and keeping the sign-in form on a white panel.
+- The authenticated global header displays the current IST time and three
+  Yahoo Finance index quotes with their quote date. Daily quote data may be
+  delayed and is cached for five minutes.
+- Dashboard summary metrics use only the signed-in user's saved Groww
+  statements; virtual paper-trading totals are displayed separately. No
+  example portfolio amounts are displayed.
+- The test scripts are in `tests/`; focused UI renderers are under `ui/`. Shared
+  backend modules remain at the repository root for app and workflow imports.
+- QA on 2026-12-13:
+  `python -m unittest tests.qa_market_check tests.qa_dashboard_check tests.qa_database_check tests.qa_portfolio_check`
+  passed all 30 checks. Live PostgreSQL and browser screenshot verification
+  were not performed during this redesign.
 
 ### Environment and QA findings
 
@@ -574,6 +622,16 @@ types. All timestamps should use `TIMESTAMPTZ` UTC defaults.
 
 ## 8. QA checklist
 
+- [x] Latest UI extraction regression suite:
+  `python -m unittest tests.qa_market_check tests.qa_dashboard_check tests.qa_database_check tests.qa_portfolio_check`
+  — 30 tests passed.
+- [x] Latest full-source syntax check:
+  `python -m py_compile app.py dashboard.py database.py market_data.py portfolio_data.py portfolio_refresh.py morning_refresh.py ui\__init__.py ui\constants.py ui\auth.py ui\data.py ui\layout.py ui\dashboard_page.py ui\portfolio.py ui\market_intelligence.py ui\virtual_portfolio.py tests\qa_browser_check.py tests\qa_dashboard_check.py tests\qa_database_check.py tests\qa_market_check.py tests\qa_portfolio_check.py`
+  — passed.
+- [x] `.streamlit\config.toml` parsed successfully with Python `tomllib`;
+  `git --no-pager diff --check` passed.
+- [ ] Browser screenshot QA and authenticated hosted/PostgreSQL checks remain
+  unverified; see the latest `IMPLEMENTATION_STATUS.md` entry.
 - [x] `py -3 -m py_compile app.py dashboard.py database.py market_data.py portfolio_data.py portfolio_refresh.py morning_refresh.py qa_market_check.py qa_database_check.py qa_portfolio_check.py`
 - [x] `py -3 qa_market_check.py` — 4 market-helper tests passed.
 - [x] `py -3 qa_portfolio_check.py` — 9 portfolio/AI tests passed.

@@ -6,6 +6,11 @@ This document records the visual design and component specification as implement
 It is a recovery and maintenance reference. Update it whenever a color, font,
 size, spacing, border, route layout, state, or interaction changes.
 
+Current redesign note (2026-12-13): the authenticated shell uses the sky-blue
+palette, a delayed market quote strip, six primary navigation items, and
+user-specific Groww portfolio summaries. The descriptions below reflect the
+active UI where updated.
+
 ## 1. Design direction
 
 StockAgent is a Groww-inspired Indian market intelligence dashboard.
@@ -26,8 +31,7 @@ StockAgent is a Groww-inspired Indian market intelligence dashboard.
 
 ## 2. Fonts
 
-- Primary CSS font stack:
-  `Inter, "Segoe UI", sans-serif`
+- Streamlit theme font: `sans-serif`.
 - Streamlit-native font fallback is used where a CSS element is not styled.
 - Default dashboard title/banner: 36 px, navy, weight 800.
 - StockAgent sidebar title: 23 px, weight 800.
@@ -50,16 +54,20 @@ StockAgent is a Groww-inspired Indian market intelligence dashboard.
 
 | Use | Hex | RGB |
 |---|---|---|
-| Main cool-grey background | `#F4F7FB` | 244, 247, 251 |
-| Alternate login/background | `#F7FBFF` | 247, 251, 255 |
+| Main cool-grey background | `#F8FBFF` | 248, 251, 255 |
+| Sidebar/login background | `#F4F9FF` | 244, 249, 255 |
+| Alternate login/background | `#F0F7FF` | 240, 247, 255 |
 | White surfaces | `#FFFFFF` | 255, 255, 255 |
 | Primary navy text | `#0F172A` | 15, 23, 42 |
+| Primary sky blue | `#0284C7` | 2, 132, 199 |
+| Secondary blue | `#2563EB` | 37, 99, 235 |
+| Light blue surface | `#E0F2FE` | 224, 242, 254 |
 | Alternate deep navy | `#102A43` | 16, 42, 67 |
 | Original app text navy | `#172033` | 23, 32, 51 |
-| Primary blue | `#087FF5` or `#0B63E5` | 8, 127, 245 / 11, 99, 229 |
-| Dashboard sky blue | `#00A8FF` | 0, 168, 255 |
-| Secondary blue | `#315EFB` | 49, 94, 251 |
-| Light blue surface | `#EEF4FF` | 238, 244, 255 |
+| Primary blue | `#0284C7` or `#2563EB` | 2, 132, 199 / 37, 99, 235 |
+| Dashboard sky blue | `#0284C7` | 2, 132, 199 |
+| Secondary blue | `#2563EB` | 37, 99, 235 |
+| Light blue surface | `#E0F2FE` | 224, 242, 254 |
 | Search/banner pale blue | `#E8F1FD` | 232, 241, 253 |
 | Search/banner middle blue | `#D3E4FC` | 211, 228, 252 |
 | Search/banner end blue | `#BDD7FB` | 189, 215, 251 |
@@ -68,7 +76,7 @@ StockAgent is a Groww-inspired Indian market intelligence dashboard.
 
 | Use | Hex | RGB |
 |---|---|---|
-| Dashboard border | `#DDE7EF` | 221, 231, 239 |
+| Dashboard border | `#DBEAFE` | 219, 234, 254 |
 | Original app border | `#E7EBF2` | 231, 235, 242 |
 | Search/input border | `#DCE4F0` | 220, 228, 240 |
 | Login border | `#DBEAFF` | 219, 234, 255 |
@@ -107,12 +115,12 @@ StockAgent is a Groww-inspired Indian market intelligence dashboard.
 - Default mobile block padding: 12 px top, 10 px horizontal, 80 px bottom.
 - Header height: 3.5 rem.
 - Header background: transparent.
-- Main app background: `#F4F7FB`.
+- Main app background: `#F8FBFF`.
 
 ### Sidebar
 
-- Background: white.
-- Right border: 1 px solid `#DDE7EF`.
+- Background: `#F4F9FF`.
+- Right border: 1 px solid `#DBEAFE`.
 - Width: native Streamlit sidebar width on desktop.
 - Mobile width: 18 rem.
 - Sidebar brand title: 23 px.
@@ -134,36 +142,32 @@ StockAgent is a Groww-inspired Indian market intelligence dashboard.
 - Search input shadow: `0 2px 6px rgba(15,23,42,.04)`.
 - Profile row height: 42 px.
 - Profile row gap: 12 px.
-- Notification button: 36 px square, 50% radius.
-- Notification border: 1 px `#E2E8F0`.
-- Notification background: white.
-- Notification font size: 16 px.
-- Notification shadow: `0 2px 5px rgba(15,23,42,.03)`.
 - Avatar: 36 px square, 50% radius.
 - Avatar minimum width: 36 px.
 - Avatar background: `#0B63E5`.
 - Avatar text: white, 13 px, weight 700.
 - Avatar shadow: `0 2px 6px rgba(11,99,229,.25)`.
 
-## 5. Hero banner
+## 5. Header and market quote strip
 
-- Margin top: 16 px.
-- Margin bottom: 20 px.
-- Border: 1 px `#D0E1FA`.
+- The authenticated header includes global search, user initials, StockAgent
+  title/tagline, and IST clock.
+- Global search routes to Market Intelligence and prefills its search field;
+  it does not run analysis until the user clicks a scan button.
+- Hero border: 1 px `#DBEAFE`.
 - Border radius: 18 px.
-- Padding: 30 px 38 px.
-- Overflow: hidden.
-- Background:
-  `linear-gradient(120deg,#E8F1FD,#D3E4FC 55%,#BDD7FB)`
-- Title: 36 px, navy `#0F172A`, weight 800, letter spacing `-0.7px`.
-- Brand blue portion: `#0B63E5`.
-- Subtitle: 15 px, slate `#475569`, weight 600.
-- Subtitle margin: 7 px 0 14 px.
-- Live badge: height derived from 7 px vertical padding and 16 px horizontal padding.
-- Live badge border radius: 20 px.
-- Live badge background: `#0B2545`.
-- Live badge text: white, 12 px, weight 700.
-- Live indicator: 8 px circle, green `#10B981`.
+- Padding: 22 px 26 px.
+- Background: `linear-gradient(120deg,#E0F2FE,#F0F9FF)`.
+- Title: 30 px, navy `#0F172A`; brand accent `#0284C7`.
+- Subtitle: 14 px, slate `#475569`, weight 600.
+- Status pill shows the current IST time and explicitly says quotes may be
+  delayed.
+- Three quote cards show NIFTY 50, SENSEX, and NIFTY BANK values and daily
+  percentage changes when available. They use Yahoo Finance daily data, cached
+  for five minutes, and display the quote date/source. Missing quotes show
+  “Unavailable”; no fixed sample prices or inferred market-open state are used.
+- Quote strip: three equal desktop columns, white cards, 14 px corners, and
+  `#DBEAFE` borders; one column per row on narrow screens.
 
 ## 6. Card and metric rules
 
@@ -193,12 +197,9 @@ Navigation order:
 1. Dashboard
 2. My Portfolio
 3. Virtual Portfolio
-4. Stocks
-5. ETFs
-6. Mutual Funds
-7. Market Intelligence
-8. Watchlist
-9. Settings
+4. Market Intelligence
+5. Watchlist
+6. Settings
 
 ### Navigation states
 
@@ -208,7 +209,8 @@ Navigation order:
 - Active route is stored in `st.session_state.active_nav`.
 - Clicking a route changes state and reruns the app.
 - Database status is rendered as a sidebar caption.
-- Full-width sign-out and AI buttons use native Streamlit sizing.
+- Full-width sign-out and portfolio-analysis navigation buttons use native
+  Streamlit sizing.
 
 ### AI assistant card
 
@@ -220,39 +222,25 @@ Navigation order:
 - Background: `#EEF4FF`.
 - Icon size: 32 px.
 - Title: 700 weight, `#0F172A`.
-- Description: 11 px, `#64748B`.
+- Description: 11 px, `#64748B`; describes portfolio research and saved
+  reports.
+- Button navigates to My Portfolio. It does not display a fabricated AI
+  response.
 
 ## 8. Dashboard route
 
-### Market overview
+### Portfolio overview
 
-Four metric cards:
-
-| Card | Label | Default value | Delta/context |
-|---|---|---|---|
-| NIFTY 50 | NIFTY 50 | `24,188.65` | `+0.42%` |
-| SENSEX | SENSEX | `79,033.49` | `+0.38%` |
-| NIFTY BANK | NIFTY BANK | `52,481.20` | `+0.51%` |
-| Market status | Market status | `Open` | Delayed NSE data possible |
-
-Values are currently static placeholders and must be replaced or clearly marked as stale/fallback.
-
-### Virtual overview
-
-Four metric cards:
-
-| Card | Value |
-|---|---|
-| Virtual invested | Total remaining cost basis |
-| Virtual value | Remaining quantity multiplied by current or fallback price |
-| Virtual P&L | Virtual value minus invested cost |
-| Active virtual positions | Count of open virtual positions |
-
-Virtual and real portfolio separation is communicated with a Streamlit info alert:
-“Virtual Portfolio and actual Groww holdings are tracked separately.”
-
-When the virtual summary query fails, all four metrics display “Unavailable”
-and an amber warning is shown instead of zero-valued results.
+- Four metrics use the signed-in user's saved Groww imports: invested,
+  statement/saved portfolio value, unrealized P&L, and holding count.
+- A caption notes that values use the latest saved import or refresh and may
+  be stale.
+- A separate virtual summary shows virtual invested cost basis, active
+  virtual positions, and “Paper trading only.”
+- Real Groww holdings and virtual positions are never combined. Missing data
+  uses a clear empty/unavailable state, not sample values.
+- Market indices are displayed in the global quote strip (section 5), not as
+  hardcoded dashboard metrics.
 
 ## 9. My Portfolio route
 
@@ -263,6 +251,11 @@ and an amber warning is shown instead of zero-valued results.
   file is idempotent and duplicate asset types are rejected.
 - Three summary metrics display Invested, Current value, and Unrealized P&L
   with percentage delta.
+- Holdings are separated into All holdings, Stocks, ETFs, and Mutual funds
+  internal tabs.
+- ETF classification is a conservative name/symbol heuristic for ETF/BEES;
+  unmatched funds may remain in Stocks. Persisted Groww asset types are not
+  modified by the display heuristic.
 - Stock and mutual-fund holdings are rendered in separate tables with name,
   symbol/unmapped state, units, average cost, current price/NAV, invested,
   current value, P&L, return, and quote freshness.
@@ -416,7 +409,10 @@ Fields:
 - realized P&L
 - created timestamp
 
-## 15. Stocks route
+## 15. Stock research within Market Intelligence
+
+Stock research is not a top-level sidebar route; it remains available through
+the Market Intelligence page.
 
 - Title: “NSE stock screener”.
 - Symbol search.
@@ -442,9 +438,9 @@ Fields:
 - Candlestick chart uses a six-month NSE history.
 - Chart type: candlestick.
 
-## 16. ETFs route
+## 16. ETF research within Market Intelligence
 
-- Title: “NSE ETF screener”.
+- The NSE ETF screener remains accessible under Market Intelligence.
 - Symbol search.
 - Universe scan size options: 50, 100, or 200; default: 100.
 - Scan button starts analysis explicitly; results persist in the session.
@@ -454,11 +450,11 @@ Fields:
 - Candlestick chart uses a six-month NSE history.
 - Current page relies on symbol heuristics, not a separate ETF API.
 
-## 17. Mutual Funds route
+## 17. Mutual funds
 
-- Title: “Mutual fund investments”.
-- Uses the same per-user stock/mutual-fund statement importer and P&L tables as
-  My Portfolio.
+- Saved mutual-fund holdings are shown in the My Portfolio internal tab.
+- Market Intelligence continues to expose public fund performance and NAV
+  charts.
 - Fund values are refreshed from the latest available MFAPI NAV; no intraday
   mutual-fund signals are shown.
 - Live Groww API sync and app-wide Groww credentials are disabled.
@@ -527,8 +523,8 @@ that dashboard entry point. Desktop screenshots were checked in Chromium.
 ### Left brand panel
 
 - Panel background:
-  `radial-gradient(ellipse at 75% 30%, rgba(14,165,233,.20), transparent 42%)`
-  over `linear-gradient(145deg, #06142E 0%, #11366B 100%)`.
+  `radial-gradient(ellipse at 75% 30%, rgba(14,165,233,.12), transparent 42%)`
+  over `linear-gradient(135deg, #E0F2FE 0%, #F0F9FF 100%)`.
 - Panel padding: `clamp(36px, 6vw, 88px)`.
 - Overflow: hidden; isolated stacking context.
 - Brand row: 24 px, weight 750, letter spacing `-0.4px`, 12 px gap.
@@ -536,34 +532,34 @@ that dashboard entry point. Desktop screenshots were checked in Chromium.
   gradient `#0EA5E9` → `#2563EB`, blue glow.
 - Headline block top margin: `clamp(45px, 9vh, 105px)`.
 - Headline: `clamp(34px, 4vw, 52px)`, line-height 1.08, letter spacing
-  `-1.4px`, white, bottom margin 18 px.
-- Subtitle: max width 560 px, 17 px, line-height 1.7, `#C5D4EA`.
-- Feature list: 15 px, weight 550, `#E8F4FF`; top margin 32 px; 17 px between
-  rows; 24 px cyan `#22D3EE` line icons.
+  `-1.4px`, `#0F172A`, bottom margin 18 px.
+- Subtitle: max width 560 px, 17 px, line-height 1.7, `#475569`.
+- Feature list: 15 px, weight 550, `#0F172A`; top margin 32 px; 17 px between
+  rows; 24 px sky-blue `#0284C7` line icons.
 - Illustration: `static/login-illustration.svg`, transparent cyan analyst,
   candlesticks and rising trendline; width 100%, height 34%, anchored bottom,
-  `object-fit: contain`, opacity .92, screen blend mode.
+  `object-fit: contain`, opacity .82, multiply blend mode.
 
 ### Right sign-in and create-account panel
 
 - Panel: white, minimum height 100 vh, vertically centered.
-- Desktop horizontal padding: `48px clamp(24px, 9.8vw, 250px)`.
+- Desktop horizontal padding: `48px clamp(24px, 6vw, 110px)`.
 - Mobile horizontal padding: 28 px; top 38 px, bottom 48 px.
 - Brand row: 22 px, weight 750, 12 px gap; bottom margin 40 px (25 px on mobile).
 - Logo tile: 40 × 40 px, 13 px radius, same gradient and blue glow.
-- Heading: “Welcome back”; 32 px, weight 750, color `#0B1F33`, letter spacing
+- Heading: “Welcome back”; 32 px, weight 750, color `#0F172A`, letter spacing
   `-0.7px`.
 - Supporting copy: 15 px, `#64748B`, 24 px bottom margin.
 - Switcher: native Streamlit tabs, equal-width 42 px controls; 5 px gap and
-  padding; `#F1F5F9` track, 12 px radius. Selected item is white with a subtle
-  shadow and blue `#0B63E5` text; the default underline is hidden.
+  padding; `#EFF6FF` track, 12 px radius. Selected item is white with a subtle
+  shadow and blue `#2563EB` text; the default underline is hidden.
 - Forms: native Streamlit forms, no outer border; 22 px top padding.
 - Field labels: 13 px, weight 650, `#243B53`.
-- Inputs: minimum 48 px, white, 1 px `#D7E1EE` border, 10 px radius. Focus
-  border `#38BDF8` with `0 0 0 3px rgba(14,165,233,.14)` ring.
+- Inputs: minimum 48 px, white, 1 px `#BFDBFE` border, 10 px radius. Focus
+  border `#0284C7` with `0 0 0 3px rgba(14,165,233,.14)` ring.
 - Password inputs retain Streamlit's native visibility toggle.
 - Primary action: minimum 50 px, full width, 10 px radius, white 700-weight
-  text, `#0EA5E9` background, `#0284C7` hover, soft blue shadow.
+  text, `#2563EB` background, `#1D4ED8` hover, soft blue shadow.
 - Footer: centered uppercase telemetry caption; 10 px, 700 weight,
   `#64748B`, `.8px` letter spacing, 30 px top margin. One line on desktop and
   allowed to wrap on mobile.
@@ -583,10 +579,9 @@ that dashboard entry point. Desktop screenshots were checked in Chromium.
 
 ### Color contrast note
 
-The requested `#0EA5E9` primary button with white text is retained to match the
-provided design, although the contrast is below the WCAG AA ratio for normal
-text. Do not claim the page is WCAG-conformant; reassess this trade-off if the
-brand colors are changed.
+The current blue primary action uses `#2563EB` with white text. Recheck
+contrast if the palette or button colors change; no full WCAG audit has been
+performed.
 
 ### Historical centered login (inactive)
 
@@ -608,6 +603,7 @@ multi-user login and must not be re-enabled as a shared-password gate.
 - Mobile metrics: 12 px 14 px padding.
 - Mobile metric values: 22 px.
 - Mobile tabs: 8 px 10 px padding and 13 px text.
+- Global market strip stacks its quote cards in one column on narrow screens.
 - Tab list allows horizontal overflow.
 
 ## 23. Interaction states
@@ -618,6 +614,7 @@ multi-user login and must not be re-enabled as a shared-password gate.
 - Success: green success alert.
 - Error: red Streamlit error alert.
 - Warning: amber warning alert.
+
 - Informational: blue or muted info alert.
 - No data: route-specific information message.
 - API unavailable: warning or info message and fallback upload where available.
@@ -683,13 +680,24 @@ Examples of required language:
 
 ## 26. Known visual gaps
 
-- Several Dashboard market values are static placeholders.
-- The login design is preserved but not active in the current entrypoint.
 - Sector and market trends are placeholder content.
-- Mutual-fund classification is heuristic.
-- Stock/ETF route watchlist asset types are inconsistent in some areas.
+- Groww ETF classification relies on name/symbol heuristics; ambiguous holdings
+  remain under Stocks.
+- The default ETF research universe is a short fallback list.
 - The app still contains emoji navigation icons instead of a complete Material Symbol system.
-- My Portfolio and Mutual Funds share the same import panel and are not separate
-  asset-specific editing experiences.
-- Main Streamlit theme and custom CSS are split across `app.py` and `dashboard.py`.
-- The project has no single theme configuration file.
+- Browser screenshot QA for the redesigned authenticated pages has not yet been
+  performed.
+
+## 27. Source and QA organization
+
+- `app.py` and `dashboard.py` stay at the repository root as the supported
+  Streamlit launch path and route coordinator.
+- `ui/` contains the auth, layout, cached market-data access, dashboard,
+  portfolio, market-intelligence, and virtual-portfolio renderers.
+- Shared database, market-analysis, portfolio-data, and refresh modules stay
+  at the root because the app and scheduled GitHub Actions runner import them.
+- Automated QA scripts are grouped under `tests/`. Run unit/AppTest checks
+  from the repository root with:
+  `python -m unittest tests.qa_market_check tests.qa_dashboard_check tests.qa_database_check tests.qa_portfolio_check`.
+- The Playwright browser check is `tests/qa_browser_check.py` and is run
+  separately when a local app server is available.

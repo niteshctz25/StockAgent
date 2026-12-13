@@ -20,17 +20,18 @@ when the UI/design changes, and keep this index current when the backup contents
 change.
 
 Latest handoff: local Python compilation passed. Focused QA passed:
-`py -3 qa_dashboard_check.py` (2 AppTest-based dashboard tests),
-`py -3 qa_portfolio_check.py` (9 tests),
-`py -3 qa_market_check.py` (4 tests), and `py -3 qa_database_check.py`
-(11 mocked database tests). The local agent API rendered the fail-closed login
+`python -m unittest tests.qa_market_check tests.qa_dashboard_check tests.qa_database_check tests.qa_portfolio_check`
+(30 tests). The test scripts are grouped under `../tests/`; Streamlit entry
+files and shared backend modules remain at the repository root. The local agent
+API rendered the fail-closed login
 without uncaught app exceptions. No live PostgreSQL
 import, Gemini request, or scheduled workflow was run; the supplied workbooks
 were parsed locally only. The local
 psycopg driver is blocked by Windows Application Control/libpq. See
 `DESIGN_AND_IMPLEMENTATION.md` for exact QA commands, privacy scope, known
-limits, CPU-throttle mitigation, and next steps. The UI has no 60-second timer,
-and market scans are explicit and capped at 200 symbols.
+limits, CPU-throttle mitigation, current sky-blue design, and next steps. The
+UI has no 60-second timer, and market scans are explicit and capped at 200
+symbols.
 
 The latest CPU-throttle mitigation and synchronized QA handoff were pushed to
 `main` in commit `fab8d29`. Previous commits contain the PostgreSQL and
@@ -47,7 +48,9 @@ variable before it can run successfully.
 ## Current root sources
 
 - Entry point: `../app.py`
-- Main Streamlit UI: `../dashboard.py`
+- Route coordinator: `../dashboard.py`
+- Streamlit UI package: `../ui/` (auth, layout, data, dashboard, portfolio,
+  market intelligence, and virtual portfolio)
 - Database access: `../database.py`
 - PostgreSQL schema: `../schema.sql`
 - Portfolio parsing and AI payload validation: `../portfolio_data.py`
@@ -55,9 +58,10 @@ variable before it can run successfully.
 - Portfolio refresh orchestration: `../portfolio_refresh.py`
 - Scheduled refresh runner: `../morning_refresh.py`
 - Scheduled/manual workflow: `../.github/workflows/portfolio-refresh.yml`
-- Browser QA script: `../qa_browser_check.py`
-- Database-helper QA script: `../qa_database_check.py`
-- Market-helper QA script: `../qa_market_check.py`
-- Portfolio/AI QA script: `../qa_portfolio_check.py`
+- Browser QA script: `../tests/qa_browser_check.py`
+- Dashboard QA script: `../tests/qa_dashboard_check.py`
+- Database-helper QA script: `../tests/qa_database_check.py`
+- Market-helper QA script: `../tests/qa_market_check.py`
+- Portfolio/AI QA script: `../tests/qa_portfolio_check.py`
 - Visual source assets: `../static/login-hero.svg`, `../static/login-terminal.svg`,
   and `../static/login-illustration.svg`
