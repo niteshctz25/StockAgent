@@ -15,7 +15,16 @@ import requests
 import streamlit as st
 import yfinance as yf
 from dotenv import load_dotenv
-import pyotp
+from market_data import (
+    _filter_universe,
+    analyse_symbols,
+    close_series,
+    nse_security_master as load_nse_security_master,
+)
+from portfolio_data import (
+    parse_groww_export,
+    portfolio_totals,
+)
 
 load_dotenv()
 
@@ -42,6 +51,11 @@ for database_setting in ("DATABASE_URL", "POSTGRES_URL"):
         configured_value = secret(database_setting)
         if configured_value:
             os.environ[database_setting] = str(configured_value)
+
+if not os.getenv("GEMINI_API_KEY"):
+    configured_gemini_key = secret("GEMINI_API_KEY")
+    if configured_gemini_key:
+        os.environ["GEMINI_API_KEY"] = str(configured_gemini_key)
 
 try:
     import database as stockagent_db
@@ -445,49 +459,15 @@ if "database_status" not in st.session_state:
     st.session_state["database_status"] = "PostgreSQL ready"
 
 
-def close_series(downloaded, symbol, symbols_count=1):
-    """Return one Close Series across yfinance DataFrame shapes."""
-    try:
-        if isinstance(downloaded, pd.Series):
-            return downloaded.dropna()
-        if isinstance(downloaded, pd.DataFrame):
-            if "Close" in downloaded.columns:
-                value = downloaded["Close"]
-                if isinstance(value, pd.DataFrame):
-                    value = value.iloc[:, 0]
-                return value.dropna()
-            if isinstance(downloaded.columns, pd.MultiIndex):
-                if (symbol + ".NS", "Close") in downloaded.columns:
-                    return downloaded[(symbol + ".NS", "Close")].dropna()
-            if "Close" in downloaded.columns:
-                value = downloaded["Close"]
-                if isinstance(value, pd.DataFrame):
-                    value = value.iloc[:, 0]
-                return value.dropna()
-    except (KeyError, TypeError, AttributeError):
-        pass
-    return pd.Series(dtype="float64")
+@st.cache_data(ttl=86400, max_entries=2)
+def nse_security_master():
+    return load_nse_security_master()
 
 
 @st.cache_data(ttl=86400, max_entries=2)
 def nse_universe():
-    url = "https://archives.nseindia.com/content/equities/EQUITY_L.csv"
-    r = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=20)
-    r.raise_for_status()
-    df = pd.read_csv(io.StringIO(r.text))
-    df.columns = df.columns.str.strip()
-    symbols = df["SYMBOL"].dropna().astype(str).str.strip().str.upper()
-    return sorted(set(symbols.tolist()))
-
-
-def _filter_universe(universe, query, limit):
-    normalized_query = str(query or "").strip().upper()
-    matches = (
-        [symbol for symbol in universe if normalized_query in str(symbol).upper()]
-        if normalized_query
-        else universe
-    )
-    return matches[:limit]
+    master = nse_security_master()
+    return sorted(set(master["symbol"].dropna().astype(str).str.strip().str.upper()))
 
 
 @st.cache_data(ttl=86400, max_entries=20)
@@ -522,99 +502,7 @@ def live_prices(symbols):
 
 @st.cache_data(ttl=300, max_entries=100, show_spinner="Analyzing technical factors")
 def analyse(symbols):
-    symbols = tuple(sorted(set(symbols)))
-    if not symbols:
-        return pd.DataFrame()
-
-    output = []
-    batch_size = 25
-    for start in range(0, len(symbols), batch_size):
-        batch = symbols[start:start + batch_size]
-        try:
-            data = yf.download([f"{s}.NS" for s in batch], period="1y", interval="1d",
-                               group_by="ticker", auto_adjust=True, progress=False, threads=True)
-        except Exception:
-            continue
-
-        for symbol in batch:
-            try:
-                if len(batch) == 1:
-                    close = close_series(data, symbol, len(symbols))
-                else:
-                    close = close_series(data, symbol, len(symbols))
-                if len(close) < 200:
-                    continue
-
-                price = float(close.iloc[-1])
-                ma20 = float(close.tail(20).mean())
-                ma50 = float(close.tail(50).mean())
-                ma200 = float(close.tail(200).mean())
-
-                delta = close.diff()
-                gain = delta.clip(lower=0).ewm(alpha=1/14, adjust=False).mean()
-                loss = -delta.clip(upper=0).ewm(alpha=1/14, adjust=False).mean()
-                rs = gain.iloc[-1] / loss.iloc[-1] if loss.iloc[-1] else np.inf
-                rsi = 100 - (100 / (1 + rs))
-
-                ema12 = close.ewm(span=12, adjust=False).mean()
-                ema26 = close.ewm(span=26, adjust=False).mean()
-                macd = ema12.iloc[-1] - ema26.iloc[-1]
-                macd_signal = (ema12 - ema26).ewm(span=9, adjust=False).mean().iloc[-1]
-
-                rolling = close.tail(20)
-                upper = rolling.mean() + 2 * rolling.std()
-                lower = rolling.mean() - 2 * rolling.std()
-                squeeze = float((upper - lower) / max(price, 1))
-
-                returns = close.pct_change().dropna()
-                volatility = float(returns.tail(63).std() * np.sqrt(252) * 100)
-                month_return = float((price / close.iloc[-22] - 1) * 100)
-                six_month_return = float((price / close.iloc[-126] - 1) * 100)
-
-                score = 0
-                score += 3 if price > ma20 else 0
-                score += 3 if price > ma50 else 0
-                score += 3 if price > ma200 else 0
-                score += 3 if ma50 > ma200 else 0
-                score += 3 if 40 <= rsi <= 70 else 0
-                score += 4 if macd > macd_signal else 0
-                score += 3 if month_return > 0 else 0
-                score += 3 if six_month_return > 0 else 0
-                score += 3 if squeeze < 0.12 else 0
-                score += 2 if volatility < 35 else 0
-
-                atr = returns.tail(14).abs().mean() * price
-                target = price + max(atr * 1.8, price * 0.03)
-                stop = price - max(atr * 1.0, price * 0.02)
-
-                if score >= 24:
-                    action = "Consider adding"
-                elif score >= 14:
-                    action = "Hold and watch"
-                else:
-                    action = "Review for exit"
-
-                output.append({
-                    "symbol": symbol,
-                    "price": price,
-                    "today_pct": float((price / close.iloc[-2] - 1) * 100),
-                    "month_pct": month_return,
-                    "six_month_pct": six_month_return,
-                    "rsi": float(rsi),
-                    "volatility_pct": volatility,
-                    "score": score,
-                    "action": action,
-                    "target_1m": target,
-                    "stop_loss": stop,
-                    "atr": float(atr),
-                    "ma50": ma50,
-                    "ma200": ma200,
-                    "date": str(close.index[-1].date()),
-                })
-            except (KeyError, TypeError, ValueError, IndexError):
-                continue
-
-    return pd.DataFrame(output)
+    return analyse_symbols(symbols)
 
 
 @st.cache_data(ttl=86400, max_entries=100)
@@ -642,48 +530,6 @@ def mutual_fund_nav(code):
 @st.cache_data(ttl=300, max_entries=100)
 def stock_candles(symbol, period="6mo"):
     return yf.download(f"{symbol}.NS", period=period, interval="1d", auto_adjust=True, progress=False)
-
-
-@st.cache_data(ttl=330, max_entries=10)
-def groww_access_token():
-    direct_token = secret("GROWW_ACCESS_TOKEN", "")
-    if direct_token:
-        return direct_token, ""
-
-    api_key = secret("GROWW_API_KEY", "")
-    totp_secret = secret("GROWW_TOTP_SECRET", "")
-    totp_code = secret("GROWW_TOTP", "")
-    approval_secret = secret("GROWW_APPROVAL_SECRET", "")
-    if not api_key:
-        return None, "Configure GROWW_ACCESS_TOKEN or GROWW_API_KEY."
-
-    try:
-        from growwapi.groww.client import GrowwAPI
-        if totp_secret:
-            totp_code = pyotp.TOTP(totp_secret).now()
-        if totp_code:
-            token = GrowwAPI.get_access_token(api_key, totp=totp_code)
-        elif approval_secret:
-            token = GrowwAPI.get_access_token(api_key, secret=approval_secret)
-        else:
-            return None, "Configure GROWW_TOTP or GROWW_TOTP_SECRET for Groww authentication."
-        return token, ""
-    except Exception as exc:
-        return None, str(exc)
-
-
-@st.cache_data(ttl=60, max_entries=20)
-def groww_holdings(token):
-    from growwapi.groww.client import GrowwAPI
-    response = GrowwAPI(token).get_holdings_for_user(timeout=20)
-    if isinstance(response, list):
-        return response
-    if isinstance(response, dict):
-        for key in ("holdings", "data", "payload"):
-            value = response.get(key)
-            if isinstance(value, list):
-                return value
-    return []
 
 
 st.markdown("""
@@ -872,6 +718,326 @@ refresh_clock()
 
 category = st.session_state.active_nav
 
+def render_portfolio_imports() -> None:
+    st.subheader("Saved Groww statements", divider="blue")
+    refresh_notice = st.session_state.pop("portfolio_refresh_notice", None)
+    if refresh_notice:
+        if refresh_notice["status"] == "PARTIAL":
+            st.warning(refresh_notice["message"])
+        else:
+            st.success(refresh_notice["message"])
+    current_user_id = st.session_state.get("user_id")
+    database_ready = bool(
+        stockagent_db and stockagent_db.database_url() and current_user_id
+    )
+    uploaded_files = st.file_uploader(
+        "Upload Groww stock and mutual-fund statements",
+        type=["csv", "xlsx"],
+        accept_multiple_files=True,
+        key="groww_portfolio_files",
+        help="You can select both the stock holdings statement and mutual-fund report together.",
+    )
+    if not database_ready:
+        st.error("Sign in with PostgreSQL enabled to save portfolio imports.")
+    if st.button(
+        "Import or replace selected statements",
+        key="import_groww_statements",
+        type="primary",
+        disabled=not uploaded_files or not database_ready,
+    ):
+        imported = 0
+        failures = 0
+        master = None
+        seen_asset_types = set()
+        for index, uploaded_file in enumerate(uploaded_files, start=1):
+            try:
+                file_bytes = uploaded_file.getvalue()
+                parsed = parse_groww_export(file_bytes, uploaded_file.name)
+                if parsed["asset_type"] in seen_asset_types:
+                    raise ValueError(
+                        "Select no more than one statement for each asset type."
+                    )
+                if parsed["asset_type"] == "STOCK":
+                    try:
+                        if master is None:
+                            master = nse_security_master()
+                        parsed = parse_groww_export(
+                            file_bytes, uploaded_file.name, master
+                        )
+                    except Exception as exc:
+                        logging.error(
+                            "NSE security mapping unavailable during import (%s).",
+                            type(exc).__name__,
+                        )
+                        st.warning(
+                            "Stock names and statement P&L were imported, but symbol "
+                            "mapping could not be refreshed. Automatic price updates "
+                            "will need a successful NSE reference-data fetch."
+                        )
+                changed = stockagent_db.save_user_portfolio_import(
+                    current_user_id,
+                    parsed["asset_type"],
+                    parsed["holdings"],
+                    parsed["source_hash"],
+                    parsed["source_as_of"],
+                )
+                seen_asset_types.add(parsed["asset_type"])
+                imported += 1
+                if not changed:
+                    st.info(f"Selected file {index} is already the saved version.")
+            except Exception as exc:
+                failures += 1
+                logging.error(
+                    "Portfolio file import %d failed (%s).",
+                    index,
+                    type(exc).__name__,
+                )
+                if isinstance(exc, ValueError):
+                    st.error(f"Could not import selected file {index}: {exc}")
+                else:
+                    st.error(
+                        f"Could not save selected file {index}. Check the PostgreSQL "
+                        "connection and try again."
+                    )
+
+        if imported:
+            try:
+                saved_imports = stockagent_db.get_user_portfolio_imports(
+                    current_user_id
+                )
+                saved_holdings = [
+                    holding
+                    for imported_file in saved_imports.values()
+                    for holding in imported_file["holdings"]
+                ]
+                totals = portfolio_totals(saved_holdings)
+                stockagent_db.save_portfolio_snapshot(
+                    current_user_id,
+                    "groww_upload",
+                    saved_holdings,
+                    totals["invested"],
+                    totals["current_value"],
+                    totals["pnl"],
+                    totals["pnl_pct"],
+                )
+            except Exception as exc:
+                logging.error(
+                    "Imported portfolio snapshot could not be saved (%s).",
+                    type(exc).__name__,
+                )
+                st.warning(
+                    "The imported file is saved, but its combined portfolio snapshot "
+                    "could not be recorded."
+                )
+            st.success(
+                f"Saved {imported} statement file(s) to your account. "
+                "Upload updated statements when your holdings change."
+            )
+        if failures and not imported:
+            st.info("No statement files were imported.")
+
+    if not database_ready:
+        return
+    try:
+        saved_imports = stockagent_db.get_user_portfolio_imports(current_user_id)
+    except Exception as exc:
+        logging.error(
+            "Saved portfolio imports could not be loaded (%s).", type(exc).__name__
+        )
+        st.error("Saved portfolio holdings could not be loaded from PostgreSQL.")
+        return
+
+    holdings = [
+        holding
+        for imported_file in saved_imports.values()
+        for holding in imported_file["holdings"]
+    ]
+    if not holdings:
+        st.info("Upload your stock and/or mutual-fund holdings reports to begin.")
+        return
+
+    totals = portfolio_totals(holdings)
+    with st.container(horizontal=True):
+        st.metric("Invested", f"₹{totals['invested']:,.2f}", border=True)
+        st.metric("Current value", f"₹{totals['current_value']:,.2f}", border=True)
+        st.metric(
+            "Unrealized P&L",
+            f"₹{totals['pnl']:,.2f}",
+            f"{totals['pnl_pct']:.2f}%",
+            border=True,
+        )
+
+    categories = {
+        "STOCK": "Stocks",
+        "MUTUAL_FUND": "Mutual funds",
+    }
+    for asset_type, label in categories.items():
+        imported_file = saved_imports.get(asset_type)
+        if not imported_file:
+            continue
+        rows = imported_file["holdings"]
+        group_totals = portfolio_totals(rows)
+        st.markdown(f"**{label}**")
+        st.caption(
+            f"Invested ₹{group_totals['invested']:,.2f} · "
+            f"Current ₹{group_totals['current_value']:,.2f} · "
+            f"P&L ₹{group_totals['pnl']:,.2f} "
+            f"({group_totals['pnl_pct']:.2f}%)"
+        )
+        display_rows = []
+        for holding in rows:
+            invested = float(holding["invested"])
+            display_rows.append({
+                "Name": holding["name"],
+                "Symbol": holding.get("symbol") or "Unmapped",
+                "Units": holding["quantity"],
+                "Average cost": holding["avg_price"],
+                "Current price / NAV": holding.get("current_price"),
+                "Invested": invested,
+                "Current value": holding["current_value"],
+                "P&L": holding["pnl"],
+                "Return %": (
+                    float(holding["pnl"]) / invested * 100 if invested else 0
+                ),
+                "Price status": holding.get("quote_status", "statement"),
+            })
+        st.dataframe(
+            pd.DataFrame(display_rows).round(2),
+            hide_index=True,
+            width="stretch",
+            alt=f"Saved {label.lower()} holdings, current valuation, and unrealized profit or loss",
+        )
+        uploaded_at = imported_file.get("uploaded_at")
+        refreshed_at = imported_file.get("refreshed_at")
+        if uploaded_at:
+            uploaded_time = pd.Timestamp(uploaded_at)
+            if uploaded_time.tzinfo is None:
+                uploaded_time = uploaded_time.tz_localize("UTC")
+            uploaded_time = uploaded_time.tz_convert(IST)
+            st.caption(f"Statement saved {uploaded_time:%d %b %Y, %I:%M %p IST}")
+        source_as_of = imported_file.get("source_as_of")
+        if source_as_of:
+            st.caption(
+                f"Statement values are as of {pd.Timestamp(source_as_of):%d %b %Y}"
+            )
+        if refreshed_at:
+            refreshed_time = pd.Timestamp(refreshed_at)
+            if refreshed_time.tzinfo is None:
+                refreshed_time = refreshed_time.tz_localize("UTC")
+            refreshed_time = refreshed_time.tz_convert(IST)
+            st.caption(f"Market values last refreshed {refreshed_time:%d %b %Y, %I:%M %p IST}")
+
+    st.caption(
+        "Portfolio amounts and P&L are calculated locally from your saved quantities, "
+        "cost basis, and latest available prices/NAV. Quotes may be delayed; this app "
+        "does not place Groww orders."
+    )
+    st.subheader("Daily analysis", divider="blue")
+    st.caption(
+        "Weekday reports are scheduled for 8:30 AM IST (pre-market) and "
+        "9:30 AM IST (intraday). You can also run one manually."
+    )
+    refresh_mode = st.selectbox(
+        "Analysis mode",
+        ["MORNING", "INTRADAY"],
+        format_func=lambda value: (
+            "Pre-market plus 1/2/3/6-month and 1-year view"
+            if value == "MORNING"
+            else "Intraday plus 1/2/3/6-month and 1-year view"
+        ),
+        key="portfolio_refresh_mode",
+    )
+    if st.button(
+        "Refresh prices and run AI analysis",
+        key="refresh_portfolio_ai",
+        type="primary",
+    ):
+        try:
+            from portfolio_refresh import refresh_user_portfolio
+
+            with st.spinner("Refreshing market data and generating the report..."):
+                result = refresh_user_portfolio(current_user_id, refresh_mode)
+            message = (
+                "Refresh completed with limitations. "
+                + " ".join(result["warnings"])
+                if result["status"] == "PARTIAL"
+                else "Portfolio prices and AI report refreshed."
+            )
+            st.session_state["portfolio_refresh_notice"] = {
+                "status": result["status"],
+                "message": message,
+            }
+            st.rerun()
+        except Exception as exc:
+            logging.error(
+                "Manual portfolio analysis failed (%s).", type(exc).__name__
+            )
+            if isinstance(exc, ValueError):
+                st.error(str(exc))
+            else:
+                st.error(
+                    "Portfolio refresh failed. Check database and market-data "
+                    "service availability, then try again."
+                )
+
+    try:
+        latest_report = stockagent_db.get_latest_portfolio_ai_report(
+            current_user_id
+        )
+    except Exception as exc:
+        logging.error("Latest AI report could not be loaded (%s).", type(exc).__name__)
+        st.error("The latest AI report could not be loaded.")
+        return
+    if not latest_report:
+        st.info(
+            "No AI report is saved yet. Add GEMINI_API_KEY to the app's private "
+            "secrets, then run a refresh."
+        )
+        return
+
+    generated_at = pd.Timestamp(latest_report["generated_at"])
+    if generated_at.tzinfo is None:
+        generated_at = generated_at.tz_localize("UTC")
+    generated_at = generated_at.tz_convert(IST)
+    st.caption(
+        f"Latest {latest_report['run_type'].lower()} report · "
+        f"{generated_at:%d %b %Y, %I:%M %p IST}"
+    )
+    if latest_report["market_summary"]:
+        st.write(latest_report["market_summary"])
+    report_rows = [
+        {
+            "Name": item["name"],
+            "Symbol": item["symbol"],
+            "Portfolio": "Held" if item["held"] else "New candidate",
+            "Recommendation": item["recommendation"],
+            "Confidence": item["confidence_score"],
+            "Intraday": item["intraday_action"],
+            "Target 1M": item["target_1m"],
+            "Target 2M": item["target_2m"],
+            "Target 3M": item["target_3m"],
+            "Target 6M": item["target_6m"],
+            "Target 1Y": item["target_1y"],
+        }
+        for item in latest_report["recommendations"]
+    ]
+    st.dataframe(
+        pd.DataFrame(report_rows).round(2),
+        hide_index=True,
+        width="stretch",
+        alt="AI research ratings and price targets for held holdings and new stock candidates",
+    )
+    with st.expander("AI rationale and risk notes"):
+        for item in latest_report["recommendations"]:
+            st.markdown(f"**{item['name']} ({item['symbol']})**")
+            st.write(item["rationale"])
+    st.caption(
+        "AI-generated estimates are uncertain, are not financial advice, and do "
+        "not guarantee future returns. New-stock candidates are a research shortlist, "
+        "not instructions to buy."
+    )
+
+
 if category == "Dashboard":
     st.subheader("Market & portfolio overview", divider="blue")
     c1, c2, c3, c4 = st.columns(4)
@@ -941,167 +1107,13 @@ if category == "Settings":
     c1.text_input("Full name", value=st.session_state.get("full_name", ""))
     c2.selectbox("Risk profile", ["CONSERVATIVE", "MODERATE", "AGGRESSIVE"], index=1)
     st.text_input("Database status", value=st.session_state.get("database_status", "PostgreSQL not configured"), disabled=True)
-    st.caption("Groww credentials, TOTP seeds, and API keys remain in environment secrets.")
+    st.caption(
+        "Portfolio statements are stored per signed-in account. Keep AI API keys "
+        "in private app secrets; this app does not accept Groww credentials."
+    )
 
 if category == "My Portfolio":
-    st.subheader("Groww portfolio", divider="blue")
-
-    groww_token, groww_error = groww_access_token()
-    if groww_token:
-        try:
-            holdings_response = groww_holdings(groww_token)
-            st.markdown(f"""
-            <div class="sync-banner">
-              <div class="sync-text"><span class="check-badge">✓</span><span>Groww live sync connected • {len(holdings_response)} holdings</span></div>
-              <span style="color:#15803d;font-size:16px;font-weight:700">›</span>
-            </div>
-            """, unsafe_allow_html=True)
-
-            live_rows = []
-            for item in holdings_response:
-                if not isinstance(item, dict):
-                    continue
-                symbol = str(item.get("trading_symbol") or "").strip().upper()
-                qty = item.get("quantity") or item.get("demat_free_quantity")
-                avg = item.get("average_price")
-                if symbol:
-                    live_rows.append({"symbol": symbol, "qty": qty, "avg": avg})
-
-            live_h = pd.DataFrame(live_rows)
-            if not live_h.empty:
-                live_h["qty"] = pd.to_numeric(live_h["qty"], errors="coerce")
-                live_h["avg"] = pd.to_numeric(live_h["avg"], errors="coerce")
-                live_h = live_h.dropna()
-                live_analysis = analyse(tuple(live_h["symbol"].unique()))
-                live_portfolio = live_h.merge(live_analysis, on="symbol", how="left")
-                live_portfolio["invested"] = live_portfolio["qty"] * live_portfolio["avg"]
-                live_portfolio["value"] = live_portfolio["qty"] * live_portfolio["price"]
-                live_portfolio["pnl"] = live_portfolio["value"] - live_portfolio["invested"]
-                live_portfolio["category"] = live_portfolio["symbol"].apply(
-                    lambda s: "ETFs" if "BEES" in s or "ETF" in s else "Mutual Funds" if "PARAG" in s or "FLEXI" in s else "Stocks"
-                )
-
-                invested_value = live_portfolio.invested.sum()
-                current_value = live_portfolio.value.sum()
-                pnl_value = live_portfolio.pnl.sum()
-                pnl_pct = pnl_value / invested_value * 100 if invested_value else 0
-                if stockagent_db and stockagent_db.database_url() and st.session_state.get("user_id"):
-                    try:
-                        stockagent_db.save_portfolio_snapshot(
-                            st.session_state["user_id"], "groww_sync",
-                            live_portfolio.to_dict(orient="records"),
-                            float(invested_value), float(current_value),
-                            float(pnl_value), float(pnl_pct),
-                        )
-                    except Exception:
-                        logging.exception("Groww portfolio snapshot could not be saved")
-                        st.warning(
-                            "Holdings are displayed, but the portfolio snapshot could not be saved."
-                        )
-
-                st.markdown(f"""
-                <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:14px 0">
-                  <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:12px 16px"><div style="color:#64748b;font-size:12px">Current Portfolio Value</div><div style="color:#0f172a;font-size:20px;font-weight:800;margin-top:2px">₹{current_value:,.0f}</div></div>
-                  <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:12px 16px"><div style="color:#64748b;font-size:12px">Total Invested</div><div style="color:#0f172a;font-size:20px;font-weight:800;margin-top:2px">₹{invested_value:,.0f}</div></div>
-                  <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:12px 16px"><div style="color:#64748b;font-size:12px">Overall Returns (P&amp;L)</div><div style="color:#16a34a;font-size:20px;font-weight:800;margin-top:2px">₹{pnl_value:,.0f} ({pnl_pct:.2f}%)</div></div>
-                </div>
-                """, unsafe_allow_html=True)
-
-                toggle_label = "Hide Holdings ▲" if st.session_state.show_holdings else "View Holdings ▼"
-                if st.button(toggle_label, key="live_holdings_toggle"):
-                    st.session_state.show_holdings = not st.session_state.show_holdings
-
-                filtered_live = live_portfolio.copy()
-                if search_query:
-                    filtered_live = filtered_live[filtered_live["symbol"].str.contains(str(search_query).upper(), case=False, na=False)]
-
-                c1, c2, c3 = st.columns(3)
-                c1.metric("Invested", f"₹{filtered_live.invested.sum():,.0f}", border=True)
-                c2.metric("Current value", f"₹{filtered_live.value.sum():,.0f}", border=True)
-                c3.metric("Profit / loss", f"₹{filtered_live.pnl.sum():,.0f}", border=True)
-
-                if st.session_state.show_holdings and not filtered_live.empty:
-                    st.dataframe(
-                        filtered_live[["symbol", "qty", "avg", "price", "invested", "value", "pnl", "score", "target_1m", "stop_loss", "action"]],
-                        hide_index=True,
-                        width="stretch",
-                        alt="Live Groww holdings and TradeLens technical actions",
-                    )
-            else:
-                st.info("Groww returned no readable stock holdings.")
-        except Exception as exc:
-            st.warning(f"Groww live sync unavailable: {exc}", icon=":material/cloud_off:")
-    elif groww_error:
-        st.warning(f"Groww live sync unavailable: {groww_error}", icon=":material/cloud_off:")
-    else:
-        st.info("Upload a Groww portfolio export or configure TOTP credentials.")
-
-    uploaded = st.file_uploader("Upload Groww portfolio export", type=["csv", "xlsx"], label_visibility="collapsed")
-    if uploaded:
-        try:
-            if uploaded.name.lower().endswith(".csv"):
-                raw = pd.read_csv(uploaded, header=None)
-            else:
-                raw = pd.read_excel(uploaded, header=None)
-
-            symbol_row = None
-            for i, row in raw.iterrows():
-                cells = [str(v).strip().lower() for v in row.tolist()]
-                if "quantity" in cells:
-                    symbol_row = i
-                    break
-            if symbol_row is None:
-                raise ValueError("Could not find a Quantity column in the export.")
-
-            header = [str(v).strip().lower() for v in raw.iloc[symbol_row].tolist()]
-            data = raw.iloc[symbol_row + 1:].copy()
-            data.columns = header
-            avg_col = next((c for c in data.columns if c.startswith("average")), None)
-            if avg_col is None:
-                raise ValueError("Could not find an Average price column in the export.")
-            if "symbol" not in data.columns:
-                isin_map = nse_universe()
-                raise ValueError("Symbol column missing. Please use a Groww export containing stock symbols.")
-
-            h = data[["symbol", "quantity", avg_col]].dropna().copy()
-            h.columns = ["symbol", "qty", "avg"]
-            h["symbol"] = h["symbol"].astype(str).str.upper()
-            h["qty"] = pd.to_numeric(h["qty"], errors="coerce")
-            h["avg"] = pd.to_numeric(h["avg"], errors="coerce")
-            h = h.dropna()
-
-            analysis = analyse(tuple(h.symbol))
-            portfolio = h.merge(analysis, on="symbol", how="left")
-            portfolio["invested"] = portfolio["qty"] * portfolio["avg"]
-            portfolio["value"] = portfolio["qty"] * portfolio["price"]
-            portfolio["pnl"] = portfolio["value"] - portfolio["invested"]
-
-            c1, c2, c3 = st.columns(3)
-            c1.metric("Invested", f"₹{portfolio.invested.sum():,.0f}", border=True)
-            c2.metric("Current value", f"₹{portfolio.value.sum():,.0f}", border=True)
-            c3.metric("Profit / loss", f"₹{portfolio.pnl.sum():,.0f}", border=True)
-            if stockagent_db and stockagent_db.database_url() and st.session_state.get("user_id"):
-                try:
-                    stockagent_db.save_portfolio_snapshot(
-                        st.session_state["user_id"], "groww_upload",
-                        portfolio.to_dict(orient="records"),
-                        float(portfolio.invested.sum()),
-                        float(portfolio.value.sum()),
-                        float(portfolio.pnl.sum()),
-                        float(
-                            portfolio.pnl.sum() / portfolio.invested.sum() * 100
-                            if portfolio.invested.sum()
-                            else 0
-                        ),
-                    )
-                except Exception:
-                    logging.exception("Uploaded Groww portfolio snapshot could not be saved")
-                    st.warning(
-                        "The uploaded portfolio is displayed, but its snapshot could not be saved."
-                    )
-            st.dataframe(portfolio[["symbol", "qty", "avg", "price", "invested", "value", "pnl", "score", "target_1m", "stop_loss", "action"]], hide_index=True, width="stretch", alt="Portfolio holdings and TradeLens technical actions")
-        except Exception as exc:
-            st.error(f"Could not read the portfolio: {exc}", icon=":material/error:")
+    render_portfolio_imports()
 
 if category == "Stocks":
     st.subheader("NSE stock screener", divider="blue")
@@ -1203,129 +1215,7 @@ if category == "ETFs":
                 }, alt=f"Six-month candlestick chart for {choice}", height=360)
 if category == "Mutual Funds":
     st.subheader("Mutual fund investments", divider="blue")
-
-    groww_token, groww_error = groww_access_token()
-    if groww_token:
-        try:
-            holdings_response = groww_holdings(groww_token)
-            st.markdown(f"""
-            <div class="sync-banner">
-              <div class="sync-text"><span class="check-badge">✓</span><span>Groww live sync connected • {len(holdings_response)} holdings</span></div>
-              <span style="color:#15803d;font-size:16px;font-weight:700">›</span>
-            </div>
-            """, unsafe_allow_html=True)
-
-            live_rows = []
-            for item in holdings_response:
-                if not isinstance(item, dict):
-                    continue
-                symbol = str(item.get("trading_symbol") or "").strip().upper()
-                qty = item.get("quantity") or item.get("demat_free_quantity")
-                avg = item.get("average_price")
-                if symbol:
-                    live_rows.append({"symbol": symbol, "qty": qty, "avg": avg})
-
-            live_h = pd.DataFrame(live_rows)
-            if not live_h.empty:
-                live_h["qty"] = pd.to_numeric(live_h["qty"], errors="coerce")
-                live_h["avg"] = pd.to_numeric(live_h["avg"], errors="coerce")
-                live_h = live_h.dropna()
-                live_analysis = analyse(tuple(live_h["symbol"].unique()))
-                live_portfolio = live_h.merge(live_analysis, on="symbol", how="left")
-                live_portfolio["invested"] = live_portfolio["qty"] * live_portfolio["avg"]
-                live_portfolio["value"] = live_portfolio["qty"] * live_portfolio["price"]
-                live_portfolio["pnl"] = live_portfolio["value"] - live_portfolio["invested"]
-                live_portfolio["category"] = "Mutual Funds"
-
-                invested_value = live_portfolio.invested.sum()
-                current_value = live_portfolio.value.sum()
-                pnl_value = live_portfolio.pnl.sum()
-                pnl_pct = pnl_value / invested_value * 100 if invested_value else 0
-
-                st.markdown(f"""
-                <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:14px 0">
-                  <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:12px 16px"><div style="color:#64748b;font-size:12px">Current Portfolio Value</div><div style="color:#0f172a;font-size:20px;font-weight:800;margin-top:2px">₹{current_value:,.0f}</div></div>
-                  <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:12px 16px"><div style="color:#64748b;font-size:12px">Total Invested</div><div style="color:#0f172a;font-size:20px;font-weight:800;margin-top:2px">₹{invested_value:,.0f}</div></div>
-                  <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:12px 16px"><div style="color:#64748b;font-size:12px">Overall Returns (P&amp;L)</div><div style="color:#16a34a;font-size:20px;font-weight:800;margin-top:2px">₹{pnl_value:,.0f} ({pnl_pct:.2f}%)</div></div>
-                </div>
-                """, unsafe_allow_html=True)
-
-                toggle_label = "Hide Holdings ▲" if st.session_state.show_holdings else "View Holdings ▼"
-                if st.button(toggle_label, key="live_holdings_toggle"):
-                    st.session_state.show_holdings = not st.session_state.show_holdings
-
-                filtered_live = live_portfolio.copy()
-                if search_query:
-                    filtered_live = filtered_live[filtered_live["symbol"].str.contains(str(search_query).upper(), case=False, na=False)]
-
-                c1, c2, c3 = st.columns(3)
-                c1.metric("Invested", f"₹{filtered_live.invested.sum():,.0f}", border=True)
-                c2.metric("Current value", f"₹{filtered_live.value.sum():,.0f}", border=True)
-                c3.metric("Profit / loss", f"₹{filtered_live.pnl.sum():,.0f}", border=True)
-
-                if st.session_state.show_holdings and not filtered_live.empty:
-                    st.dataframe(
-                        filtered_live[["symbol", "qty", "avg", "price", "invested", "value", "pnl", "score", "target_1m", "stop_loss", "action"]],
-                        hide_index=True,
-                        width="stretch",
-                        alt="Live Groww holdings and TradeLens technical actions",
-                    )
-            else:
-                st.info("Groww returned no readable mutual fund holdings.")
-        except Exception as exc:
-            st.warning(f"Groww live sync unavailable: {exc}", icon=":material/cloud_off:")
-    elif groww_error:
-        st.warning(f"Groww live sync unavailable: {groww_error}", icon=":material/cloud_off:")
-    else:
-        st.info("Upload a Groww portfolio export or configure TOTP credentials.")
-
-    uploaded = st.file_uploader("Upload Groww portfolio export", type=["csv", "xlsx"], label_visibility="collapsed")
-    if uploaded:
-        try:
-            if uploaded.name.lower().endswith(".csv"):
-                raw = pd.read_csv(uploaded, header=None)
-            else:
-                raw = pd.read_excel(uploaded, header=None)
-
-            symbol_row = None
-            for i, row in raw.iterrows():
-                cells = [str(v).strip().lower() for v in row.tolist()]
-                if "quantity" in cells:
-                    symbol_row = i
-                    break
-            if symbol_row is None:
-                raise ValueError("Could not find a Quantity column in the export.")
-
-            header = [str(v).strip().lower() for v in raw.iloc[symbol_row].tolist()]
-            data = raw.iloc[symbol_row + 1:].copy()
-            data.columns = header
-            avg_col = next((c for c in data.columns if c.startswith("average")), None)
-            if avg_col is None:
-                raise ValueError("Could not find an Average price column in the export.")
-            if "symbol" not in data.columns:
-                isin_map = nse_universe()
-                raise ValueError("Symbol column missing. Please use a Groww export containing stock symbols.")
-
-            h = data[["symbol", "quantity", avg_col]].dropna().copy()
-            h.columns = ["symbol", "qty", "avg"]
-            h["symbol"] = h["symbol"].astype(str).str.upper()
-            h["qty"] = pd.to_numeric(h["qty"], errors="coerce")
-            h["avg"] = pd.to_numeric(h["avg"], errors="coerce")
-            h = h.dropna()
-
-            analysis = analyse(tuple(h.symbol))
-            portfolio = h.merge(analysis, on="symbol", how="left")
-            portfolio["invested"] = portfolio["qty"] * portfolio["avg"]
-            portfolio["value"] = portfolio["qty"] * portfolio["price"]
-            portfolio["pnl"] = portfolio["value"] - portfolio["invested"]
-
-            c1, c2, c3 = st.columns(3)
-            c1.metric("Invested", f"₹{portfolio.invested.sum():,.0f}", border=True)
-            c2.metric("Current value", f"₹{portfolio.value.sum():,.0f}", border=True)
-            c3.metric("Profit / loss", f"₹{portfolio.pnl.sum():,.0f}", border=True)
-            st.dataframe(portfolio[["symbol", "qty", "avg", "price", "invested", "value", "pnl", "score", "target_1m", "stop_loss", "action"]], hide_index=True, width="stretch", alt="Portfolio holdings and TradeLens technical actions")
-        except Exception as exc:
-            st.error(f"Could not read the portfolio: {exc}", icon=":material/error:")
+    render_portfolio_imports()
 
 if category == "Market Intelligence":
     st.subheader("Market insights and trends", divider="blue")

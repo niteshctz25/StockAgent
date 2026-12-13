@@ -8,6 +8,65 @@ This file is the project handoff record. Update it after every implementation se
 2. Record QA commands and results.
 3. Record unresolved issues and the first exact next step.
 4. Do not overwrite older session entries. Add a new dated entry at the top.
+The newest dated section is authoritative; older dated sections preserve the
+project state at the time and may be superseded by later implementation.
+
+## 2026-12-13 Groww portfolio imports and AI refresh
+
+### Completed
+
+- Added `portfolio_data.py` to parse Groww stock and mutual-fund CSV/XLSX
+  statements with title rows, map stock ISINs to NSE symbols, calculate local
+  P&L, and validate AI recommendations. Uploading one asset type does not
+  replace the other user's saved import.
+- Replaced the old single-file importer on My Portfolio and Mutual Funds with
+  multi-file, explicit import/replace controls, separate holdings tables,
+  statement and refresh timestamps, portfolio totals, and local profit/loss.
+  Imports are stored by authenticated `user_id`; private workbook filenames
+  and holdings rows are not logged.
+- Added `portfolio_imports` and `portfolio_ai_reports` persistence, report
+  history, refreshed snapshots, and 1M/2M/3M/6M/1Y target storage. Market
+  refresh and AI report generation run only after an explicit manual action or
+  the scheduled GitHub Actions runner.
+- Added `market_data.py` with NSE symbol lookup, daily technical indicators,
+  intraday measures, latest stock prices, and a Nifty benchmark. The AI payload
+  is built from a whitelist of instrument names/symbols and public market
+  indicators; it excludes quantities, cost basis, portfolio values, P&L, and
+  account identifiers. The UI clearly labels estimates and new-stock ideas as
+  informational research, not buy instructions.
+- Added `portfolio_refresh.py`, `morning_refresh.py`, and
+  `.github/workflows/portfolio-refresh.yml` for manual refreshes and weekday
+  08:30/09:30 IST schedules. Yahoo prices and MFAPI NAV refreshes are persisted
+  when available; market/NAV/Gemini failures are reported without discarding a
+  successfully saved portfolio refresh.
+- Removed unused app-wide Groww API/TOTP sync code and its dependencies and
+  removed Groww secret placeholders from `.env.example`. The app currently
+  accepts user-uploaded statements only; do not add shared Groww credentials.
+- Added focused parser, P&L, AI payload, refresh fallback, report persistence,
+  and market-data regression checks. Updated the market tests to target
+  `market_data.py`.
+
+### QA
+
+- `py -3 -m py_compile app.py dashboard.py database.py market_data.py portfolio_data.py portfolio_refresh.py morning_refresh.py qa_market_check.py qa_database_check.py qa_portfolio_check.py` — passed.
+- `py -3 qa_portfolio_check.py` — 9 tests passed, including synthetic stock and mutual-fund XLSX layouts, 1Y market-return/target validation, restricted AI payload, quote-refresh fallback, and Gemini failure behavior.
+- `py -3 qa_market_check.py` — 4 tests passed, including single- and multi-symbol price-history inputs and 1Y return calculation.
+- `py -3 qa_database_check.py` — 11 mocked database tests passed, including user-scoped imports and persistence of 1Y targets.
+- `git --no-pager diff --check` — passed before final handoff.
+- `py -3 -m pip install --dry-run --ignore-installed -r requirements.txt` — passed for the local Python 3.12 environment; no packages were installed.
+- Python 3.14 Linux workflow-wheel dry run — passed for pandas, NumPy, yfinance, requests, psycopg, python-dotenv, and bcrypt:
+  `py -3 -m pip install --dry-run --ignore-installed --no-deps --only-binary=:all: --platform manylinux_2_28_x86_64 --platform manylinux2014_x86_64 --python-version 3.14 --implementation cp --abi cp314 pandas==2.3.3 numpy==2.5.5 yfinance==0.2.66 requests "psycopg[binary,pool]" python-dotenv bcrypt`.
+- Streamlit `AppTest` smoke check — 0 uncaught exceptions; six login inputs and the expected database-unavailable alert rendered. Dotenv, database URL, and Gemini API key were disabled for this check.
+- Both previously supplied Groww XLSX statements parsed locally as their expected asset types, with finite totals; the check emitted no holding values and made no network request.
+- No live PostgreSQL connection, PostgreSQL import, hosted GitHub Action, or Gemini API request was run. The local psycopg driver remains blocked by Windows Application Control/libpq, so authenticated UI behavior and hosted schema migrations remain unverified.
+
+### Unresolved and first next step
+
+- First next step: validate hosted schema initialization and import/report isolation with two test accounts. The local psycopg runtime remains blocked by Windows Application Control/libpq; do not share the database URL.
+- After DB isolation passes, upload each statement to its corresponding test account and compare the local P&L with the source sheet. Yahoo prices can be delayed and are not live Groww valuations; mutual funds use the latest available MFAPI NAV.
+- The scheduled workflow has not been run. After account isolation passes, privately set `DATABASE_URL` and `GEMINI_API_KEY` as GitHub Actions secrets and `STOCKAGENT_USERNAME` as a repository variable, then manually dispatch the workflow. GitHub scheduled runs may be delayed.
+- The AI report currently uses held-vs-candidate status and public market indicators, not the user's saved watchlist intent, risk profile, or past decisions. It does not claim learned behavioral personalization. Decide whether derived behavioral data may be included while retaining the approved no-position-amounts policy.
+- No real workbook values were included in tests or sent to Gemini.
 
 ## Current Architecture
 
@@ -19,7 +78,7 @@ This file is the project handoff record. Update it after every implementation se
 - Database configuration: `DATABASE_URL` or `POSTGRES_URL` from environment variables or Streamlit secrets
 - Market prices: Yahoo Finance
 - Mutual-fund NAV: MFAPI
-- Real holdings: Groww API or uploaded Groww export
+- Real holdings: user-uploaded Groww export; live Groww API sync is disabled
 - Current run mode: Streamlit single-page application using `st.session_state.active_nav`
 - Recommended hosting: GitHub source repository, Streamlit Community Cloud app, and managed PostgreSQL (provider-neutral; Neon is the suggested starting point)
 
@@ -498,19 +557,23 @@ reactivate the old single-password gate.
 
 ## Remaining Work
 
-1. Fix and test PostgreSQL connectivity using an administrator-approved `psycopg` runtime or a permitted Python/libpq installation.
-2. Run `schema.sql` against PostgreSQL and verify virtual buy/sell transactions and partial-sale calculations.
-3. Add FIFO lot accounting instead of the current aggregate weighted remaining-cost fallback for every historical edge case.
-4. Add unit tests for buy, partial sell, full sell, overselling, zero quantity, and per-user isolation.
-5. Add Virtual Portfolio realized-P&L history with sale proceeds and allocated cost basis in the transaction table.
-6. Verify database-backed registration and sign-in after PostgreSQL connectivity is available.
-7. Add a dedicated My Portfolio snapshot refresh and test the Groww route with credentials or a Groww export.
-8. Add watchlist remove controls and watchlist action persistence.
-9. Add 3M, 6M, and 1Y personalized recommendation storage and target verification against `price_history`.
-10. Replace placeholder/fallback market values in Dashboard with live or clearly unavailable data.
-11. Complete the Mutual Funds and sector-analysis implementations marked as incomplete or placeholder.
-12. Add persistent AppTest coverage for routing and virtual-trading interactions.
-13. Run browser QA for all nine navigation routes and capture screenshots.
+1. Verify hosted PostgreSQL schema initialization and per-user isolation for
+   imports, snapshots, reports, virtual positions, and actions; the local
+   psycopg runtime remains blocked by Windows Application Control/libpq.
+2. Privately configure the GitHub Actions database secret, AI secret, and
+   account-name variable, then manually dispatch and inspect a scheduled-run
+   outcome. Do not run with a shared Groww credential.
+3. Decide whether user-derived risk profile, watchlist intent, or past decisions
+   may be used for future personalization while preserving the approved AI data
+   scope. Current reports do not use that behavioral history.
+4. Evaluate recommendation targets against `price_history` after enough future
+   prices have accumulated.
+5. Add virtual-trading edge-case tests for partial/full sale, overselling, and
+   per-user isolation; consider FIFO lot accounting for historical edge cases.
+6. Replace static Dashboard market numbers with verified live data or clearly
+   mark them unavailable/delayed.
+7. Complete the sector-analysis placeholder and add route-level AppTest/browser
+   coverage for all nine navigation routes.
 
 ## Handoff Rules for Future Sessions
 

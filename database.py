@@ -260,7 +260,7 @@ def touch_login(user_id: str) -> None:
     user_id = _validated_user_id(user_id)
     with connect() as conn:
         conn.execute(
-            "UPDATE users SET last_login_at = timezone('utc', now()) WHERE user_id = %s::uuid",
+            "UPDATE users SET last_login_at = now() WHERE user_id = %s::uuid",
             (user_id,),
         )
 
@@ -297,7 +297,7 @@ def finish_refresh_run(user_id: str | None, run_id: str, status: str,
             """
             UPDATE refresh_runs
             SET status = %s, records_updated = %s, error_message = %s,
-                completed_at = timezone('utc', now())
+                completed_at = now()
             WHERE id = %s::uuid AND user_id IS NOT DISTINCT FROM %s::uuid
             """,
             (status, records_updated, error_message or None, run_id, user_id),
@@ -355,6 +355,301 @@ def save_portfolio_snapshot(user_id: str, source: str, holdings: Iterable[dict],
             (user_id, source, holdings_json, invested, current, pnl, pnl_pct),
         ).fetchone()
         return row[0]
+
+
+def _validated_portfolio_import(holdings: Iterable[dict]) -> list[dict[str, Any]]:
+    import json
+
+    items = list(holdings)
+    if not items or len(items) > 2000:
+        raise ValueError("A portfolio import must contain 1–2,000 holdings.")
+    clean_items: list[dict[str, Any]] = []
+    for item in items:
+        if not isinstance(item, dict):
+            raise ValueError("Portfolio import rows must be objects.")
+        name = str(item.get("name", "")).strip()
+        if not name or len(name) > 300:
+            raise ValueError("Every imported holding must have a valid name.")
+        asset_type = item.get("asset_type")
+        if asset_type not in ("STOCK", "MUTUAL_FUND"):
+            raise ValueError("Invalid imported asset type.")
+        symbol = str(item.get("symbol") or "").strip().upper() or None
+        if symbol is not None:
+            symbol = _validated_symbol(symbol)
+        isin = str(item.get("isin") or "").strip().upper() or None
+        if isin is not None and not re.fullmatch(r"[A-Z0-9]{6,20}", isin):
+            raise ValueError("Imported ISIN is invalid.")
+        quantity = _validated_number(
+            item.get("quantity"), "Quantity", minimum=0, exclusive_minimum=True,
+            maximum=99_999_999.9999,
+        )
+        avg_price = _validated_number(
+            item.get("avg_price"), "Average price", minimum=0,
+            maximum=9_999_999_999.99,
+        )
+        invested = _validated_number(
+            item.get("invested"), "Invested value", minimum=0,
+            maximum=999_999_999_999.99,
+        )
+        current_price = item.get("current_price")
+        if current_price is not None:
+            current_price = _validated_number(
+                current_price, "Current price", minimum=0,
+                maximum=9_999_999_999.99,
+            )
+        current_value = _validated_number(
+            item.get("current_value"), "Current value", minimum=0,
+            maximum=999_999_999_999.99,
+        )
+        quote_status = item.get("quote_status", "statement")
+        if quote_status not in ("statement", "refreshed", "stale"):
+            raise ValueError("Invalid portfolio quote status.")
+        clean_items.append({
+            "symbol": symbol,
+            "name": name,
+            "asset_type": asset_type,
+            "isin": isin,
+            "quantity": quantity,
+            "avg_price": avg_price,
+            "invested": invested,
+            "current_price": current_price,
+            "current_value": current_value,
+            "pnl": current_value - invested,
+            "quote_status": quote_status,
+        })
+    json.dumps(clean_items, separators=(",", ":"), allow_nan=False)
+    return clean_items
+
+
+def save_user_portfolio_import(
+    user_id: str, asset_type: str, holdings: Iterable[dict],
+    source_hash: str, source_as_of: date | str | None = None,
+) -> bool:
+    import json
+
+    user_id = _validated_user_id(user_id)
+    if asset_type not in ("STOCK", "MUTUAL_FUND"):
+        raise ValueError("Invalid portfolio import type.")
+    source_hash = str(source_hash or "").strip().lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", source_hash):
+        raise ValueError("A valid portfolio file fingerprint is required.")
+    clean_items = _validated_portfolio_import(holdings)
+    if any(item["asset_type"] != asset_type for item in clean_items):
+        raise ValueError("Portfolio import rows do not match the selected asset type.")
+    if isinstance(source_as_of, str):
+        try:
+            source_as_of = date.fromisoformat(source_as_of)
+        except ValueError as exc:
+            raise ValueError("The source portfolio date must be an ISO date.") from exc
+    with connect(autocommit=False) as conn:
+        result = conn.execute(
+            """
+            INSERT INTO portfolio_imports
+                (user_id, asset_type, holdings, source_hash, source_as_of)
+            VALUES (%s::uuid, %s, %s::jsonb, %s, %s)
+            ON CONFLICT (user_id, asset_type) DO UPDATE
+            SET holdings = EXCLUDED.holdings,
+                source_hash = EXCLUDED.source_hash,
+                source_as_of = EXCLUDED.source_as_of,
+                uploaded_at = now(),
+                refreshed_at = NULL
+            WHERE portfolio_imports.source_hash IS DISTINCT FROM EXCLUDED.source_hash
+            RETURNING source_hash
+            """,
+            (user_id, asset_type, json.dumps(clean_items, separators=(",", ":"), allow_nan=False),
+             source_hash, source_as_of),
+        ).fetchone()
+        return result is not None
+
+
+def get_user_portfolio_imports(user_id: str) -> dict[str, dict[str, Any]]:
+    user_id = _validated_user_id(user_id)
+    with connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT asset_type, holdings, source_as_of, uploaded_at, refreshed_at
+            FROM portfolio_imports
+            WHERE user_id = %s::uuid
+            ORDER BY asset_type
+            """,
+            (user_id,),
+        ).fetchall()
+    return {
+        row[0]: {
+            "holdings": row[1] or [],
+            "source_as_of": row[2],
+            "uploaded_at": row[3],
+            "refreshed_at": row[4],
+        }
+        for row in rows
+    }
+
+
+def update_user_portfolio_import(
+    user_id: str, asset_type: str, holdings: Iterable[dict]
+) -> None:
+    user_id = _validated_user_id(user_id)
+    if asset_type not in ("STOCK", "MUTUAL_FUND"):
+        raise ValueError("Invalid portfolio import type.")
+    clean_items = _validated_portfolio_import(holdings)
+    if any(item["asset_type"] != asset_type for item in clean_items):
+        raise ValueError("Portfolio rows do not match the selected asset type.")
+    import json
+
+    with connect() as conn:
+        result = conn.execute(
+            """
+            UPDATE portfolio_imports
+            SET holdings = %s::jsonb, refreshed_at = now()
+            WHERE user_id = %s::uuid AND asset_type = %s
+            """,
+            (json.dumps(clean_items, separators=(",", ":"), allow_nan=False), user_id, asset_type),
+        )
+        if result.rowcount != 1:
+            raise LookupError("Portfolio import not found for this user.")
+
+
+def get_user_id_by_username(username: str) -> str | None:
+    normalized = str(username or "").strip().lower()
+    if not re.fullmatch(r"[a-z0-9._-]{3,32}", normalized):
+        raise ValueError("A valid StockAgent username is required.")
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT user_id::text FROM users WHERE LOWER(username) = %s",
+            (normalized,),
+        ).fetchone()
+    return row[0] if row else None
+
+
+def save_portfolio_ai_report(
+    user_id: str, context_snapshot_id: str, run_type: str, market_summary: str,
+    recommendations: Iterable[dict[str, Any]],
+) -> str:
+    import json
+
+    user_id = _validated_user_id(user_id)
+    if run_type not in ("MORNING", "INTRADAY"):
+        raise ValueError("Invalid AI report type.")
+    market_summary = str(market_summary or "").strip()
+    if len(market_summary) > 10000:
+        raise ValueError("AI report summary is too long.")
+    records = list(recommendations)
+    if not records or len(records) > 100:
+        raise ValueError("AI report must contain 1–100 recommendations.")
+    snapshot_id = str(uuid.UUID(str(context_snapshot_id)))
+    validated: list[dict[str, Any]] = []
+    for item in records:
+        symbol = _validated_symbol(item.get("symbol"))
+        asset_type = item.get("asset_type")
+        if asset_type not in ("STOCK", "ETF", "MUTUAL_FUND"):
+            raise ValueError("Invalid AI report asset type.")
+        recommendation = item.get("recommendation")
+        if recommendation not in ("STRONG_BUY", "BUY", "HOLD", "TRIM", "SELL"):
+            raise ValueError("Invalid AI recommendation.")
+        current_price = _validated_number(
+            item.get("current_price"), "Current price", minimum=0,
+            maximum=9_999_999_999.99,
+        )
+        targets = [
+            _validated_number(item.get(f"target_{horizon}"), f"{horizon} target",
+                              minimum=0, maximum=9_999_999_999.99)
+            if item.get(f"target_{horizon}") is not None else None
+            for horizon in ("1m", "2m", "3m", "6m", "1y")
+        ]
+        confidence = _validated_number(
+            item.get("confidence_score"), "Confidence score", minimum=0, maximum=100
+        )
+        rationale = str(item.get("rationale", "")).strip()
+        if len(rationale) > 10000:
+            raise ValueError("AI recommendation rationale is too long.")
+        entry = {
+            "symbol": symbol,
+            "name": str(item.get("name", ""))[:300],
+            "asset_type": asset_type,
+            "held": bool(item.get("held", False)),
+            "current_price": current_price,
+            "recommendation": recommendation,
+            "confidence_score": confidence,
+            "rationale": rationale,
+            "intraday_action": str(item.get("intraday_action", "NO_SIGNAL"))[:20],
+            "entry_price": (
+                _validated_number(item["entry_price"], "Entry price", minimum=0,
+                                  maximum=9_999_999_999.99)
+                if item.get("entry_price") is not None else None
+            ),
+            "stop_loss": (
+                _validated_number(item["stop_loss"], "Stop loss", minimum=0,
+                                  maximum=9_999_999_999.99)
+                if item.get("stop_loss") is not None else None
+            ),
+        }
+        for horizon, target in zip(("1m", "2m", "3m", "6m", "1y"), targets):
+            entry[f"target_{horizon}"] = target
+        validated.append(entry)
+
+    json.dumps(validated, separators=(",", ":"), allow_nan=False)
+    with connect(autocommit=False) as conn:
+        if not conn.execute(
+            """
+            SELECT 1 FROM portfolio_snapshots
+            WHERE id = %s::uuid AND user_id = %s::uuid
+            """,
+            (snapshot_id, user_id),
+        ).fetchone():
+            raise ValueError("The linked portfolio snapshot does not belong to this user.")
+        report_row = conn.execute(
+            """
+            INSERT INTO portfolio_ai_reports
+                (user_id, context_snapshot_id, run_type, market_summary, recommendations)
+            VALUES (%s::uuid, %s::uuid, %s, %s, %s::jsonb)
+            RETURNING id::text
+            """,
+            (user_id, snapshot_id, run_type, market_summary,
+             json.dumps(validated, separators=(",", ":"), allow_nan=False)),
+        ).fetchone()
+        for item in validated:
+            conn.execute(
+                """
+                INSERT INTO analysis_history
+                    (user_id, symbol, asset_type, current_price, target_1m, target_2m,
+                     target_3m, target_6m, target_1y, recommendation,
+                     confidence_score, rationale, context_snapshot_id)
+                VALUES (%s::uuid, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::uuid)
+                """,
+                (user_id, item["symbol"], item["asset_type"], item["current_price"],
+                 item["target_1m"], item["target_2m"], item["target_3m"],
+                 item["target_6m"], item["target_1y"], item["recommendation"],
+                 item["confidence_score"],
+                 item["rationale"], snapshot_id),
+            )
+        return report_row[0]
+
+
+def get_latest_portfolio_ai_report(
+    user_id: str, run_type: str | None = None
+) -> dict[str, Any] | None:
+    user_id = _validated_user_id(user_id)
+    if run_type not in (None, "MORNING", "INTRADAY"):
+        raise ValueError("Invalid AI report type.")
+    with connect() as conn:
+        row = conn.execute(
+            """
+            SELECT run_type, market_summary, recommendations, generated_at
+            FROM portfolio_ai_reports
+            WHERE user_id = %s::uuid AND (%s IS NULL OR run_type = %s)
+            ORDER BY generated_at DESC
+            LIMIT 1
+            """,
+            (user_id, run_type, run_type),
+        ).fetchone()
+    if not row:
+        return None
+    return {
+        "run_type": row[0],
+        "market_summary": row[1],
+        "recommendations": row[2] or [],
+        "generated_at": row[3],
+    }
 
 
 def _insert_user_action(conn, user_id: str, symbol: str, asset_type: str,
@@ -703,12 +998,12 @@ def virtual_buy(user_id: str, stock_symbol: str, stock_name: str, exchange: str,
             """
             INSERT INTO virtual_positions
                 (user_id, stock_symbol, stock_name, exchange, remaining_quantity, cost_basis, updated_at)
-            VALUES (%s::uuid, %s, %s, %s, %s, %s, timezone('utc', now()))
+            VALUES (%s::uuid, %s, %s, %s, %s, %s, now())
             ON CONFLICT (user_id, stock_symbol, exchange) DO UPDATE
             SET stock_name = EXCLUDED.stock_name,
                 remaining_quantity = EXCLUDED.remaining_quantity,
                 cost_basis = EXCLUDED.cost_basis,
-                updated_at = timezone('utc', now())
+                updated_at = now()
             """,
             (user_id, stock_symbol.upper(), stock_name, exchange, new_qty, new_cost),
         )
@@ -788,7 +1083,7 @@ def virtual_sell(user_id: str, stock_symbol: str, exchange: str, transaction_dat
             conn.execute(
                 """
                 UPDATE virtual_positions
-                SET remaining_quantity = %s, cost_basis = %s, updated_at = timezone('utc', now())
+                SET remaining_quantity = %s, cost_basis = %s, updated_at = now()
                 WHERE user_id = %s::uuid AND stock_symbol = %s AND exchange = %s
                 """,
                 (remaining_qty_after, remaining_cost_after, user_id, stock_symbol.upper(), exchange),

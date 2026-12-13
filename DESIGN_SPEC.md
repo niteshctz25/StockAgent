@@ -255,35 +255,26 @@ and an amber warning is shown instead of zero-valued results.
 
 ## 9. My Portfolio route
 
-- Route title: “Groww portfolio”.
-- Groww sync success banner:
-  - Background: `#EAF7EE`.
-  - Border: 1 px `#CBEAD5`.
-  - Radius: 12 px.
-  - Padding: 13 px 18 px.
-  - Text: green `#15803D`, 14 px, weight 600.
-  - Green check badge: 22 px circle.
-  - Check fill: `#16A34A`.
-  - Check text: white.
-- Three summary cards:
-  - Current Portfolio Value
-  - Total Invested
-  - Overall Returns P&L
-- Hold/show holdings uses a secondary button.
-- Holdings table includes:
-  - symbol
-  - quantity
-  - average price
-  - current price
-  - invested
-  - value
-  - P&L
-  - score
-  - target
-  - stop-loss
-  - action
-- Upload is for Groww CSV or XLSX export.
-- Search filters holdings by symbol.
+- Route title: “Saved Groww statements”.
+- A multi-file CSV/XLSX uploader accepts one stock statement and one
+  mutual-fund statement in a single import action.
+- “Import or replace selected statements” is explicit; re-importing the same
+  file is idempotent and duplicate asset types are rejected.
+- Three summary metrics display Invested, Current value, and Unrealized P&L
+  with percentage delta.
+- Stock and mutual-fund holdings are rendered in separate tables with name,
+  symbol/unmapped state, units, average cost, current price/NAV, invested,
+  current value, P&L, return, and quote freshness.
+- Statement source date, save time, and latest market-refresh time are shown;
+  timestamps are formatted as IST.
+- Manual analysis mode offers pre-market or intraday plus 1M/2M/3M/6M/1Y
+  estimates. The action refreshes market data and requests a report; it is not
+  run automatically on page load or file upload.
+- The latest report shows held vs. new-candidate status, recommendation,
+  confidence, intraday action, target horizons, and expandable rationale.
+- Use muted status/disclaimer copy to explain delayed external quotes, estimate
+  uncertainty, and that candidates are research shortlists rather than buy
+  instructions. No brokerage orders are submitted.
 
 ## 10. Virtual Portfolio route
 
@@ -463,10 +454,11 @@ Fields:
 ## 17. Mutual Funds route
 
 - Title: “Mutual fund investments”.
-- Uses Groww holdings plus upload fallback.
-- Holdings in this route are not derived from a dedicated mutual-fund holdings API.
-- If Groww credentials are unavailable, the route provides upload/status guidance.
-- The route currently contains Groww stock-style holdings parsing and needs dedicated fund classification.
+- Uses the same per-user stock/mutual-fund statement importer and P&L tables as
+  My Portfolio.
+- Fund values are refreshed from the latest available MFAPI NAV; no intraday
+  mutual-fund signals are shown.
+- Live Groww API sync and app-wide Groww credentials are disabled.
 
 ## 18. Market Intelligence route
 
@@ -504,7 +496,8 @@ Fields:
   - AGGRESSIVE
 - Default: MODERATE.
 - Database status is disabled/read-only.
-- Groww credentials, TOTP seeds, and API keys are described as environment-secret values.
+- Copy states that portfolio statements are user-scoped and AI keys belong in
+  private app secrets; Groww API credentials are not accepted by the current app.
 
 ## 21. Active split-screen authentication
 
@@ -626,11 +619,14 @@ multi-user login and must not be re-enabled as a shared-password gate.
 - Virtual Portfolio route load failure: show a red error alert and stop rendering
   that route rather than showing empty holdings/history as if no data existed.
 - Watchlist load failure: log the exception and show a generic warning.
-- Groww snapshot persistence failure: keep the current holdings visible and show
-  a warning that the snapshot was not saved.
-- Manual refresh: clear cached data and log a `MANUAL` refresh run with
-  `records_updated=0`; show a warning if run logging is unavailable. It does not
-  currently imply that market data was fetched and persisted.
+- Portfolio import failure: display the selected file index and parser/database
+  error without showing or logging its potentially sensitive filename.
+- Market/NAV refresh limitation: retain the last uploaded or refreshed quote,
+  mark its status as stale, and show a partial-refresh warning.
+- Gemini failure: keep the successfully refreshed prices and snapshot, mark the
+  run partial, and show that the AI report is unavailable.
+- Database persistence failure: show an error instead of presenting a saved
+  import or report as successful.
 
 ### Data freshness
 
@@ -641,8 +637,6 @@ multi-user login and must not be re-enabled as a shared-password gate.
 - Mutual-fund list cache: 24 hours.
 - Mutual-fund NAV cache: 1 hour.
 - Candles cache: 5 minutes.
-- Groww token cache: 330 seconds.
-- Groww holdings cache: 60 seconds.
 
 ### Position states
 
@@ -688,6 +682,7 @@ Examples of required language:
 - Mutual-fund classification is heuristic.
 - Stock/ETF route watchlist asset types are inconsistent in some areas.
 - The app still contains emoji navigation icons instead of a complete Material Symbol system.
-- Mutual-funds route is not fully independent from equity/Groww holdings parsing.
+- My Portfolio and Mutual Funds share the same import panel and are not separate
+  asset-specific editing experiences.
 - Main Streamlit theme and custom CSS are split across `app.py` and `dashboard.py`.
 - The project has no single theme configuration file.

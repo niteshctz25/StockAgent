@@ -19,22 +19,23 @@ architecture, security, QA, or known gaps change. Update the design sections
 when the UI/design changes, and keep this index current when the backup contents
 change.
 
-Latest handoff: the public source repository is
-`https://github.com/niteshctz25/StockAgent`. Local Python compilation and
-focused QA passed: nine mocked PostgreSQL-helper checks and three
-market-helper checks. No live PostgreSQL connection or hosted user-isolation
-test was performed; personal holdings and the reported Streamlit secret were
-not accessed. See `DESIGN_AND_IMPLEMENTATION.md` for exact commands, the
-architecture flow, and remaining hosted-database checks.
+Latest handoff: local Python compilation passed. Focused QA passed:
+`py -3 qa_portfolio_check.py` (9 tests), `py -3 qa_market_check.py` (4 tests),
+and `py -3 qa_database_check.py` (11 mocked database tests). Streamlit AppTest
+rendered the fail-closed login without uncaught exceptions. No live PostgreSQL
+import, Gemini request, or scheduled workflow was run; the supplied workbooks
+were parsed locally only. The local
+psycopg driver is blocked by Windows Application Control/libpq. See
+`DESIGN_AND_IMPLEMENTATION.md` for exact QA commands, privacy scope, known
+limits, and next steps.
 
 The PostgreSQL implementation was pushed in commit `a8e989d`; the final
 handoff/reference synchronization is a follow-up commit on `main`.
 The user-provided live URL currently displays “Your app is waking up!”; owner
 Cloud logs identified Python 3.14.11 and a PyArrow 16.1 source-build failure.
 `requirements.txt` now uses pandas 2.3.3, PyArrow 23.0.1, and curl-cffi 0.14.0;
-Cloud rebuild verification is pending. With public sign-up enabled, do not
-configure app-wide Groww credentials until live sync access is restricted to
-the owner.
+Cloud rebuild verification is pending. Live Groww API sync has been removed;
+the app currently accepts per-user statement uploads only.
 
 ## Current root sources
 
@@ -42,8 +43,14 @@ the owner.
 - Main Streamlit UI: `../dashboard.py`
 - Database access: `../database.py`
 - PostgreSQL schema: `../schema.sql`
+- Portfolio parsing and AI payload validation: `../portfolio_data.py`
+- Shared market-data analysis: `../market_data.py`
+- Portfolio refresh orchestration: `../portfolio_refresh.py`
+- Scheduled refresh runner: `../morning_refresh.py`
+- Scheduled/manual workflow: `../.github/workflows/portfolio-refresh.yml`
 - Browser QA script: `../qa_browser_check.py`
 - Database-helper QA script: `../qa_database_check.py`
 - Market-helper QA script: `../qa_market_check.py`
+- Portfolio/AI QA script: `../qa_portfolio_check.py`
 - Visual source assets: `../static/login-hero.svg`, `../static/login-terminal.svg`,
   and `../static/login-illustration.svg`

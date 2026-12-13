@@ -1,3 +1,4 @@
+import os
 import sys
 import types
 import unittest
@@ -13,6 +14,7 @@ _psycopg_pool_stub = types.ModuleType("psycopg_pool")
 _psycopg_pool_stub.ConnectionPool = type("ConnectionPool", (), {})
 sys.modules["psycopg_pool"] = _psycopg_pool_stub
 
+os.environ["PYTHON_DOTENV_DISABLED"] = "1"
 import database
 
 
@@ -46,6 +48,8 @@ class _Connection:
 
     def execute(self, query, params=()):
         self.calls.append((query, params))
+        if "INSERT INTO portfolio_imports" in query:
+            return _Result(("saved-hash",))
         if self.fail_action and "INSERT INTO user_actions" in query:
             raise RuntimeError("simulated action insert failure")
         if "SELECT stock_name, remaining_quantity, cost_basis" in query:
@@ -59,6 +63,14 @@ class _Connection:
         if "RETURNING id::text" in query:
             return _Result(("transaction-id",))
         return _Result()
+
+
+class _OwnedSnapshotConnection(_Connection):
+    def execute(self, query, params=()):
+        if "SELECT 1 FROM portfolio_snapshots" in query:
+            self.calls.append((query, params))
+            return _Result((1,))
+        return super().execute(query, params)
 
 
 class _Pool:
@@ -190,6 +202,69 @@ class DatabasePersistenceTests(unittest.TestCase):
             open=False,
         )
         pool.open.assert_called_once_with(wait=False)
+
+    def test_portfolio_import_is_scoped_to_user_and_asset_type(self):
+        connection = _Connection()
+        holdings = [{
+            "symbol": "TCS",
+            "name": "TCS",
+            "asset_type": "STOCK",
+            "isin": "INE467B01029",
+            "quantity": 1,
+            "avg_price": 100,
+            "invested": 100,
+            "current_price": 110,
+            "current_value": 110,
+            "pnl": 10,
+            "quote_status": "statement",
+        }]
+
+        with patch.object(database, "connect", return_value=connection):
+            changed = database.save_user_portfolio_import(
+                self.user_id, "STOCK", holdings, "a" * 64
+            )
+
+        self.assertTrue(changed)
+        insert = next(
+            call for call in connection.calls if "INSERT INTO portfolio_imports" in call[0]
+        )
+        self.assertIn("ON CONFLICT (user_id, asset_type)", insert[0])
+        self.assertEqual(insert[1][0:2], (self.user_id, "STOCK"))
+
+    def test_ai_report_persists_one_year_target_in_user_scope(self):
+        connection = _OwnedSnapshotConnection()
+        snapshot_id = "201bf66e-6a42-4780-85d8-6c8c0aac3f98"
+        recommendation = {
+            "symbol": "TCS",
+            "name": "TCS",
+            "asset_type": "STOCK",
+            "held": True,
+            "current_price": 100,
+            "recommendation": "HOLD",
+            "confidence_score": 65,
+            "rationale": "Mixed indicators.",
+            "intraday_action": "NO_SIGNAL",
+            "entry_price": None,
+            "stop_loss": None,
+            "target_1m": 105,
+            "target_2m": 108,
+            "target_3m": 110,
+            "target_6m": 115,
+            "target_1y": 125,
+        }
+
+        with patch.object(database, "connect", return_value=connection):
+            database.save_portfolio_ai_report(
+                self.user_id, snapshot_id, "MORNING", "Market summary",
+                [recommendation],
+            )
+
+        insert = next(
+            call for call in connection.calls if "INSERT INTO analysis_history" in call[0]
+        )
+        self.assertIn("target_1y", insert[0])
+        self.assertEqual(insert[1][8], 125)
+        self.assertEqual(insert[1][0], self.user_id)
 
 
 if __name__ == "__main__":

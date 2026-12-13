@@ -18,9 +18,15 @@ investment-intelligence application.
 | Main UI and route rendering | `dashboard.py` |
 | PostgreSQL persistence | `database.py` |
 | PostgreSQL schema | `schema.sql` |
+| Statement parsing and AI payload validation | `portfolio_data.py` |
+| Shared market-data analysis | `market_data.py` |
+| Portfolio refresh orchestration | `portfolio_refresh.py` |
+| Scheduled refresh entry point | `morning_refresh.py` |
+| Weekday/manual refresh workflow | `.github/workflows/portfolio-refresh.yml` |
 | Browser smoke test | `qa_browser_check.py` |
 | Database-helper regression test | `qa_database_check.py` |
 | Market-helper regression check | `qa_market_check.py` |
+| Portfolio/AI regression check | `qa_portfolio_check.py` |
 | Login visual source | `project_reference/assets/LoginPage.png` |
 | Active login illustration | `static/login-illustration.svg`, backed up under `project_reference/assets/` |
 | Legacy illustration assets | `static/login-hero.svg`, `static/login-terminal.svg` |
@@ -29,7 +35,7 @@ Existing integrations:
 
 - Yahoo Finance for market prices and candles.
 - MFAPI for mutual-fund list and NAV.
-- Groww API or uploaded Groww CSV/XLSX export for real holdings.
+- User-uploaded Groww CSV/XLSX exports for real holdings; API sync is disabled.
 - Gemini API for the existing AI explanation helper.
 - PostgreSQL configured through `DATABASE_URL` or `POSTGRES_URL`.
 
@@ -64,8 +70,20 @@ Preserve these architectural constraints:
 - The sidebar currently uses `st.session_state.active_nav` for:
   Dashboard, My Portfolio, Virtual Portfolio, Stocks, ETFs, Mutual Funds,
   Market Intelligence, Watchlist, Settings.
-- Existing stock/ETF scanning, candlestick chart, MFAPI NAV, Groww portfolio
-  upload/sync code, watchlist read, and Settings UI remain in `dashboard.py`.
+- Existing stock/ETF scanning, candlestick chart, MFAPI NAV, user-uploaded
+  Groww statement UI, watchlist read, and Settings UI remain in `dashboard.py`.
+- `portfolio_data.py` parses supported Groww stock and mutual-fund CSV/XLSX
+  exports, computes local cost-basis P&L, and filters AI inputs and responses.
+- `market_data.py` owns shared NSE security lookup, daily analysis, intraday
+  indicators, quote retrieval, and benchmark metrics.
+- `portfolio_refresh.py` refreshes each signed-in user's saved imports,
+  snapshots and analysis reports; `morning_refresh.py` selects one account by
+  configured username for the GitHub Actions runner.
+- The My Portfolio and Mutual Funds routes allow uploading one stock and one
+  mutual-fund statement, show separate saved holdings and local P&L, and expose
+  manual pre-market/intraday refresh buttons plus the latest AI report.
+- `schema.sql` now includes `portfolio_imports`, `portfolio_ai_reports`, and
+  1M/2M/3M/6M/1Y target fields.
 - Stock and ETF search now filters the NSE symbol universe before applying the
   scanner limit; Market Intelligence uses its search query before analysis.
   Technical analysis computes the Bollinger-band squeeze from scalar values.
@@ -82,13 +100,17 @@ Preserve these architectural constraints:
 - Watchlist writes and `WATCH` action logging share one transaction. Virtual
   BUY/SELL history, active-position updates, and action logging also share one
   transaction. Identical portfolio snapshots are deduplicated.
-- Groww API sync and uploaded exports attempt to store per-user snapshots.
-  Persistence failures are logged and shown to the user rather than treated as
-  a successful save.
+- Uploaded Groww exports persist under `(user_id, asset_type)`. Re-importing
+  the same file hash does not rewrite it; importing stocks does not replace a
+  saved mutual-fund statement or vice versa.
+- Manual and scheduled refreshes save quote/NAV updates, point-in-time
+  snapshots, report history, analysis-history rows, and refresh-run status.
+  Failures are surfaced without treating an unsuccessful write as success.
 - The virtual portfolio UI has buy, sell, holdings, and history tabs, summary
   metrics, charges, and a realized-P&L history chart.
-- Groww helper functions exist in `dashboard.py` and use secrets/environment
-  variables at runtime.
+- Groww API/TOTP sync helpers and their dependencies have been removed from the
+  current app. Only uploaded statements are supported until any future live
+  sync is tied to an approved user identity.
 - The supplied login SVGs are preserved in `project_reference/assets/`.
 
 ### Active login state
@@ -132,10 +154,22 @@ Preserve these architectural constraints:
   performed.
 - PostgreSQL RLS is not enabled; isolation is implemented in parameterized
   helper queries and ownership checks.
-- `build_user_ai_context` gathers the user’s portfolio snapshots, watchlist,
-  user actions, and virtual positions/transactions. The UI does not yet invoke
-  it for AI recommendations; 3M/6M/1Y targets are not generated/persisted by
-  the UI, and recommendation outcomes are not compared to `price_history`.
+- The AI report currently uses an instrument's held/candidate status and
+  whitelisted market indicators. It excludes quantities, basis, portfolio
+  totals, P&L, and account identifiers. The report supports 1M/2M/3M/6M/1Y
+  targets, but does not yet use the user's risk profile, watchlist intent, or
+  past decisions and does not evaluate target outcomes against `price_history`.
+  This is intentionally not described as learned behavioral personalization.
+- The latest local checks passed: `py -3 qa_portfolio_check.py` (9 tests),
+  `py -3 qa_market_check.py` (4 tests), and `py -3 qa_database_check.py`
+  (11 mocked database tests). AppTest rendered the fail-closed login without
+  uncaught exceptions; no live PostgreSQL, Gemini API, or hosted workflow was
+  used. The local psycopg import is still blocked by Windows Application
+  Control/libpq. The full requirements dry run passed on local Python 3.12 and
+  the refresh workflow's dependencies resolved to Python 3.14 Linux wheels.
+- Both previously supplied XLSX files parsed locally as their expected
+  statement types and produced finite totals. No values were emitted and no
+  database write or external API call was made.
 - Final handoff verification repeated Python compilation successfully. Browser
   QA initially could not connect because its temporary server was absent; after
   starting the server and confirming HTTP 200, all login checks passed and the
@@ -210,11 +244,13 @@ Preserve these architectural constraints:
    as a SQL parameter in user-scoped reads/writes. Linked snapshots and analyses
    are checked to belong to the same user. The refresh-run update matches both
    run ID and user ID.
-3. **Groww holdings:** Groww sync and CSV/XLSX upload build a current holdings
-   table, calculate portfolio totals, serialize holdings to JSON-safe values,
-   then store a `portfolio_snapshots` row for that user. An identical snapshot
-   is reused to avoid duplicate rows on Streamlit reruns. This is separate from
-   the virtual portfolio.
+3. **Real portfolio imports:** the signed-in user uploads a Groww stock and/or
+   mutual-fund CSV/XLSX statement. `portfolio_data.py` identifies its header
+   after title rows, normalizes instrument/quantity/cost/value columns, and
+   maps stock ISINs to NSE symbols when reference data is available. The
+   database stores one import per `(user_id, asset_type)` plus a SHA-256 file
+   fingerprint. Portfolio amounts and P&L are computed locally; this remains
+   separate from the virtual portfolio. Live Groww API sync is disabled.
 4. **Watchlist:** add/update uses `(user_id, symbol)` upsert semantics. The
    upsert and associated `WATCH` row in `user_actions` commit together. The
    database uniqueness constraint is per user and symbol.
@@ -224,16 +260,20 @@ Preserve these architectural constraints:
    removes the position. Both flows write a corresponding `user_actions` row
    in the same transaction. These functions do not call Groww or brokerage
    order APIs.
-6. **Refresh logging:** the sidebar refresh clears Streamlit’s data cache and
-   records a `MANUAL` refresh run. The current action does not itself fetch and
-   persist a market-data batch, so it records `records_updated=0`; it must not
-   be described as a completed market-data refresh.
-7. **Personalized analysis (incomplete):** `build_user_ai_context(user_id)`
-   returns user-scoped snapshot history, latest snapshot, watchlist, actions,
-   and virtual holdings/transactions. The current UI does not use this context
-   to generate or store recommendations. `analysis_history` and `price_history`
-   exist in the schema, but target generation, outcome evaluation, and the
-   personalized 3M/6M/1Y workflow remain future work.
+6. **Portfolio refresh:** an explicit My Portfolio action or the
+   `portfolio-refresh.yml` workflow invokes `refresh_user_portfolio` for one
+   authenticated/account-selected `user_id`. It refreshes NSE quotes and
+   matching MFAPI NAVs, persists imports/snapshots and `refresh_runs`, and
+   builds an analysis report. Scheduled UTC times map to weekday 08:30 and
+   09:30 IST; GitHub may delay scheduled execution.
+7. **AI analysis and privacy:** `ai_market_instrument` whitelists instrument
+   names/symbols and public market indicators. The Gemini request excludes
+   quantity, average cost, invested/current portfolio value, P&L, and account
+   identifiers. The report gives 1M/2M/3M/6M/1Y estimates and up to 10
+   non-held NSE research candidates; MF intraday signals are not generated.
+   The held/candidate flag is included. This does not yet learn from the
+   user's risk profile, watchlist intent, or past decisions, and targets are
+   not compared against `price_history`.
 
 The local regression suite stubs the PostgreSQL driver and pool and mocks
 database connections. It verifies pool configuration, helper input checks,
@@ -264,13 +304,11 @@ inspected or tested.
 
 ### Public sign-up and Groww credentials
 
-The app's `groww_access_token()` reads app-wide `GROWW_*` secrets and does not
-scope token access to an authenticated user. Because sign-up is public, any
-signed-in user can reach the same Groww sync and holdings views if those global
-secrets are configured. Do not configure app-wide Groww credentials until the
-live sync has an owner allowlist or equivalent access control. This warning
-does not apply to `DATABASE_URL`, whose user data operations are scoped by
-authenticated user ID.
+The current app no longer reads or accepts `GROWW_*` credentials and no longer
+has a Groww API/TOTP sync path. Each user imports their own statement into a
+row scoped by authenticated `user_id`. Do not reintroduce a shared Groww
+credential unless access is restricted to the approved account. `DATABASE_URL`
+remains server-side and user-owned data helpers scope operations by user ID.
 
 The implementation was pushed to `origin/main` in commit `a8e989d`; the remote
 branch was verified against that commit. The final status and documentation
@@ -386,15 +424,29 @@ working route list while applying the visual refresh.
   - Current Value
   - Total Invested
   - Overall P&L with percentage.
-- Live-sync indicator: e.g. “Groww live sync connected • 7 holdings”.
+- Portfolio freshness indicator: show statement-save and market-refresh times;
+  never claim a live Groww sync.
 - AI insights section:
-  - 3-Month target estimate
-  - 6-Month target estimate
-  - 1-Year target estimate
-  - color-coded Buy, Hold, Book Profit/Sell recommendation badges.
+  - 1-, 2-, 3-, and 6-month plus 1-year target estimates
+  - held vs. new research-candidate status
+  - recommendation and confidence, with rationale.
 - Only show real values from available sources. Never display example figures as
   if they were live account holdings. Mark delayed/unavailable data clearly.
 - AI output is informational, not guaranteed predictions.
+
+### My Portfolio and Mutual Funds import UI
+
+- Both routes use the same per-user Groww statement importer; users may select
+  one stock file and one mutual-fund file together.
+- The import action is explicit and replaces only the selected asset type.
+- Show separate stock/fund tables and local invested/current/P&L values.
+- Show the source statement date, last save, and quote-refresh time; timestamps
+  are rendered in IST.
+- Provide manual pre-market and intraday refresh choices. Do not call Gemini
+  automatically on page load or upload.
+- The report shows its run type/time, targets through 1Y, held/candidate status,
+  and rationale. Keep delayed quote, uncertainty, and no-order disclaimers
+  visible.
 
 ## 5. Design system: visual values
 
@@ -489,19 +541,25 @@ types. All timestamps should use `TIMESTAMPTZ` UTC defaults.
 4. Test duplicate usernames, invalid credentials, password hashing, and virtual
     BUY, partial/full SELL, cost basis, charges, realized P&L, overselling, and
     persistent history against PostgreSQL.
-5. Add UI integration for user-context-aware analysis persistence and
-    personalized 3M/6M/1Y target generation; implement target outcome checks
-    against `price_history`.
-6. Replace static Dashboard market numbers with verified live data or explicitly
+5. Decide whether user-derived risk/watchlist/decision context may be used for
+    behavioral personalization without sending disallowed financial details to
+    Gemini; implement that context only after the data scope is approved.
+6. Implement recommendation target outcome checks against `price_history`.
+7. Replace static Dashboard market numbers with verified live data or explicitly
     show unavailable/delayed state.
-7. Complete every route smoke test and preserve fresh screenshots of login and
+8. Complete every route smoke test and preserve fresh screenshots of login and
     dashboard after design approval.
 
 ## 8. QA checklist
 
-- [x] `py -3 -m py_compile app.py dashboard.py database.py qa_database_check.py qa_market_check.py`
-- [x] `py -3 qa_database_check.py` — 9 mocked database-helper tests passed.
-- [x] `py -3 qa_market_check.py` — 3 market-helper tests passed.
+- [x] `py -3 -m py_compile app.py dashboard.py database.py market_data.py portfolio_data.py portfolio_refresh.py morning_refresh.py qa_market_check.py qa_database_check.py qa_portfolio_check.py`
+- [x] `py -3 qa_market_check.py` — 4 market-helper tests passed.
+- [x] `py -3 qa_portfolio_check.py` — 9 portfolio/AI tests passed.
+- [x] `py -3 qa_database_check.py` — 11 mocked database-helper tests passed.
+- [x] `py -3 -m pip install --dry-run --ignore-installed -r requirements.txt` —
+  dependency resolution passed without installing packages.
+- [x] AppTest unauthenticated smoke check — zero uncaught exceptions; expected
+  fail-closed PostgreSQL alert shown.
 - [ ] Start `streamlit run app.py` and verify no startup traceback.
 - [x] Capture and verify split-screen sign-in at desktop and mobile widths.
 - [ ] Create a user against PostgreSQL and confirm the database stores a bcrypt hash, not plaintext.

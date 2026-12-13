@@ -17,8 +17,7 @@
        py -3 -m pip install -r requirements.txt
 
 2. Set `DATABASE_URL` in a local `.env` file or `.streamlit\secrets.toml`.
-   Add `GEMINI_API_KEY` and Groww secrets only when those integrations are used.
-   Never commit these values.
+   Optionally set `GEMINI_API_KEY` for AI reports. Never commit either value.
 3. Start the app:
 
        py -3 -m streamlit run app.py
@@ -30,14 +29,19 @@ dashboard password when PostgreSQL is unavailable.
 ## Persistence and data flow
 
 The app initializes `schema.sql` at startup, authenticates users with bcrypt,
-and scopes user-owned database operations by the authenticated UUID. Groww sync
-and uploaded exports save portfolio snapshots; watchlist changes and virtual
-trades persist their corresponding user actions transactionally. Virtual
-trading is separate from real Groww holdings and never submits broker orders.
-The current personalized 3M/6M/1Y recommendation flow is not yet wired to the
-stored user context. See
+and scopes user-owned database operations by the authenticated UUID. Upload
+Groww stock and mutual-fund statements in My Portfolio; saved imports remain
+separate per user and per asset type. Current P&L is calculated locally from
+the uploaded quantities and cost basis, with available Yahoo Finance prices
+and MFAPI NAVs refreshed on manual request or the scheduled weekday runs.
+AI reports include 1M/2M/3M/6M/1Y estimates and up to 10 non-held NSE research
+candidates. They use instrument names/symbols and public market indicators,
+not holdings quantities, cost basis, total portfolio values, or P&L. Virtual
+trading remains separate from real Groww holdings and never submits broker
+orders. Weekday reports are scheduled for 8:30 AM IST and 9:30 AM IST through
+GitHub Actions; scheduled execution may be delayed by GitHub. See
 [the architecture and implementation flow](project_reference/DESIGN_AND_IMPLEMENTATION.md)
-for the full request paths, QA status, and remaining hosted-database checks.
+for limitations, QA status, and remaining hosted-database checks.
 
 ## Recommended live hosting
 
@@ -51,8 +55,9 @@ changed without application-specific hosting code.
 1. Deploy `app.py` from the GitHub repository in Streamlit Community Cloud.
 2. Create a PostgreSQL database and set `DATABASE_URL` in the app's Secrets
    settings. Include the provider-required TLS options in that secret.
-3. Add optional AI and Groww credentials to the host's Secrets settings only
-   when those features are enabled.
+3. Add `GEMINI_API_KEY` to the host's Secrets settings only when AI reports
+   are enabled. The app does not accept Groww API credentials; upload statements
+   from the signed-in account instead.
 4. Confirm the schema is initialized and test sign-up/sign-in before sharing
    the deployed URL.
 
@@ -66,10 +71,11 @@ a completed or database-verified deployment.
 Never commit your holdings file or secrets. The AI button sends stock symbols and
 indicators to Google, not your quantities or amounts.
 
-The app is configured for public account sign-up. Groww credentials in
-Streamlit Secrets are application-wide, not per-user; do not configure Groww
-credentials for the public app until live sync is restricted to an approved
-owner account.
+The app is configured for public account sign-up. Live Groww API sync is
+disabled; portfolio statements are saved under the signed-in user's account.
+The optional Gemini key is server-side. AI requests contain instrument names,
+symbols, and public indicators, but exclude holding quantities and financial
+amounts.
 
 ## Implementation handoff
 

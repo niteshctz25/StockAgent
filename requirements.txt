@@ -9,7 +9,5 @@ yfinance==0.2.66
 requests
 openpyxl
 python-dotenv
-growwapi
-pyotp
 psycopg[binary,pool]
 bcrypt
