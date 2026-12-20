@@ -67,6 +67,20 @@ GitHub Actions; scheduled execution may be delayed by GitHub. See
 [the architecture and implementation flow](project_reference/DESIGN_AND_IMPLEMENTATION.md)
 for limitations, QA status, and remaining hosted-database checks.
 
+### Configure scheduled refresh
+
+In the GitHub repository, open **Settings > Secrets and variables > Actions**:
+
+- Add `DATABASE_URL` as a repository secret using the same PostgreSQL connection
+  URL as the app's Streamlit secret.
+- Add `STOCKAGENT_USERNAME` as a repository variable. It must match the account
+  that uploaded the Groww statement(s) to refresh.
+- Add `GEMINI_API_KEY` as a repository secret only if scheduled AI screening
+  is wanted; the price/NAV refresh can run without it.
+
+Do not paste these values into issues, chat, or commits. The workflow validates
+the required database and username settings before installing dependencies.
+
 ## Recommended live hosting
 
 Source repository: [niteshctz25/StockAgent](https://github.com/niteshctz25/StockAgent).

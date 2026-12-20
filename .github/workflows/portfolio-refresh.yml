@@ -34,9 +34,25 @@ jobs:
       PYTHON_DOTENV_DISABLED: "1"
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
+      - name: Validate refresh configuration
+        shell: bash
+        run: |
+          missing=()
+          if [[ -z "$DATABASE_URL" ]]; then
+            missing+=("DATABASE_URL (Actions secret)")
+          fi
+          if [[ -z "$STOCKAGENT_USERNAME" ]]; then
+            missing+=("STOCKAGENT_USERNAME (Actions variable)")
+          fi
+          if (( ${#missing[@]} > 0 )); then
+            printf -v missing_list '%s, ' "${missing[@]}"
+            missing_list=${missing_list%, }
+            printf '::error::Configure the following in GitHub repository Settings > Secrets and variables > Actions: %s\n' "$missing_list"
+            exit 1
+          fi
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.14"
       - name: Install refresh dependencies

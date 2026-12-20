@@ -11,6 +11,42 @@ This file is the project handoff record. Update it after every implementation se
 The newest dated section is authoritative; older dated sections preserve the
 project state at the time and may be superseded by later implementation.
 
+## 2026-12-20 Scheduled refresh workflow diagnostics
+
+### Completed
+
+- Investigated GitHub Actions run `49678827527` and later scheduled failures.
+  Logs show `DATABASE_URL`, `STOCKAGENT_USERNAME`, and `GEMINI_API_KEY` were
+  empty; the refresh stopped before connecting to PostgreSQL. The failure is
+  missing GitHub Actions configuration, not the Node.js deprecation warning.
+- Updated `.github/workflows/portfolio-refresh.yml` to check the required
+  `DATABASE_URL` secret and `STOCKAGENT_USERNAME` variable before Python setup
+  or dependency installation, with a direct Settings path in its error.
+- Updated `actions/checkout` to v5 and `actions/setup-python` to v6, both
+  Node.js 24 releases, to remove the Node.js 20 deprecation warning.
+- Documented scheduled-refresh setup in `README.md`. `GEMINI_API_KEY` is
+  optional and only needed for AI screening; the database URL and account
+  username must be set in GitHub Actions, not only Streamlit Cloud Secrets.
+
+### QA
+
+- `python -m unittest tests.qa_market_check tests.qa_dashboard_check tests.qa_database_check tests.qa_portfolio_check` — passed, 30 tests.
+- `python -m py_compile app.py dashboard.py database.py market_data.py portfolio_data.py portfolio_refresh.py morning_refresh.py ui\__init__.py ui\constants.py ui\auth.py ui\data.py ui\layout.py ui\dashboard_page.py ui\portfolio.py ui\market_intelligence.py ui\virtual_portfolio.py tests\qa_browser_check.py tests\qa_dashboard_check.py tests\qa_database_check.py tests\qa_market_check.py tests\qa_portfolio_check.py` — passed.
+- `.github/workflows/portfolio-refresh.yml` parsed successfully with PyYAML.
+- The workflow's Bash preflight returned exit 1 and named both missing settings
+  when blank, and exit 0 with dummy non-secret values.
+- `git --no-pager diff --check` — passed.
+- Cannot verify a live scheduled refresh until the owner configures the GitHub
+  Actions secret and variable; no secret values were accessed or changed.
+
+### Unresolved and first next step
+
+- First next step: add `DATABASE_URL` under repository Actions secrets and
+  `STOCKAGENT_USERNAME` under Actions variables; then run the workflow manually.
+  Add `GEMINI_API_KEY` only when AI screening is required.
+- The initial GitHub log shows missing required configuration; the action
+  version warning is separate and addressed by the workflow update.
+
 ## 2026-12-13 Sky-blue dashboard redesign and QA organization
 
 ### Completed

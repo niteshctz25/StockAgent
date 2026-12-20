@@ -99,6 +99,10 @@ Preserve these architectural constraints:
 - `portfolio_refresh.py` refreshes each signed-in user's saved imports,
   snapshots and analysis reports; `morning_refresh.py` selects one account by
   configured username for the GitHub Actions runner.
+- The scheduled refresh workflow validates that `DATABASE_URL` is an Actions
+  secret and `STOCKAGENT_USERNAME` is an Actions variable before installing
+  dependencies. `GEMINI_API_KEY` is optional; the workflow uses
+  `actions/checkout@v5` and `actions/setup-python@v6` (Node.js 24).
 - The My Portfolio route allows uploading one stock and one mutual-fund
   statement, shows separate saved holdings and local P&L, and exposes manual
   pre-market/intraday refresh buttons plus the latest AI report. Market
@@ -287,6 +291,12 @@ Preserve these architectural constraints:
 - The sky-blue dashboard work, `ui/` module extraction, and grouped `tests/`
   were pushed to `main` in commit `0ede656`; all 30 focused regression tests
   passed before publication.
+- The 2026-12-15 and later scheduled refresh runs failed because the Actions
+  environment had empty `DATABASE_URL` and `STOCKAGENT_USERNAME` values. The
+  workflow now fails early with a configuration-specific message, and the
+  README documents the required repository Actions secret/variable setup.
+  Gemini remains optional for price/NAV refresh. Verify by setting the required
+  values in GitHub Settings and manually dispatching a refresh.
 
 ## 2.3 PostgreSQL persistence and request flow
 
@@ -633,6 +643,11 @@ types. All timestamps should use `TIMESTAMPTZ` UTC defaults.
   — passed.
 - [x] `.streamlit\config.toml` parsed successfully with Python `tomllib`;
   `git --no-pager diff --check` passed.
+- [x] `.github/workflows/portfolio-refresh.yml` parsed successfully with
+  PyYAML; its Bash preflight rejected missing required settings and accepted
+  dummy configured values.
+- [ ] Verify a scheduled refresh by configuring the required Actions
+  secret/variable and manually dispatching a run.
 - [ ] Browser screenshot QA and authenticated hosted/PostgreSQL checks remain
   unverified; see the latest `IMPLEMENTATION_STATUS.md` entry.
 - [x] `py -3 -m py_compile app.py dashboard.py database.py market_data.py portfolio_data.py portfolio_refresh.py morning_refresh.py qa_market_check.py qa_database_check.py qa_portfolio_check.py`

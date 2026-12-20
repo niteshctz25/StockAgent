@@ -39,6 +39,10 @@ portfolio-import implementation.
 The dashboard module extraction and grouped QA scripts were pushed to `main` in
 commit `0ede656` after 30 regression tests, Python compilation, TOML parsing,
 and `git diff --check` passed.
+Scheduled refresh runs on 2026-12-15 through 2026-12-18 failed because the
+GitHub Actions `DATABASE_URL` secret and `STOCKAGENT_USERNAME` variable were
+empty. The workflow now preflights these settings and uses Node.js 24 action
+versions; configure the values privately and manually dispatch to verify.
 The user-provided live URL previously displayed “Your app is waking up!”; owner
 Cloud logs identified Python 3.14.11 and a PyArrow 16.1 source-build failure.
 `requirements.txt` now uses pandas 2.3.3, PyArrow 23.0.1, and curl-cffi 0.14.0;
