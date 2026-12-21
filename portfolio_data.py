@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import math
 import re
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -80,11 +81,13 @@ def _number(value: Any, label: str, *, optional: bool = False) -> float | None:
             return None
         raise ValueError(f"{label} is missing from a portfolio row.")
     text = str(value).strip().replace(",", "").replace("₹", "").replace("%", "")
+    if optional and text.upper() in {"", "-", "--", "N/A", "NA", "NULL", "NONE"}:
+        return None
     try:
         result = float(text)
     except (TypeError, ValueError, OverflowError) as exc:
         raise ValueError(f"{label} must be a number in the portfolio export.") from exc
-    if not pd.notna(result) or result in (float("inf"), float("-inf")):
+    if not pd.notna(result) or not math.isfinite(result):
         raise ValueError(f"{label} must be a finite number.")
     return result
 
@@ -117,10 +120,11 @@ def _row_value(row: Sequence[Any], columns: Mapping[str, int], field: str) -> An
     return row[index] if index is not None and index < len(row) else None
 
 
-def parse_stock_holdings(
-    file_bytes: bytes, filename: str, security_master: pd.DataFrame | None = None
+def _parse_stock_sheets(
+    sheets: Mapping[str, pd.DataFrame],
+    file_bytes: bytes,
+    security_master: pd.DataFrame | None = None,
 ) -> dict[str, Any]:
-    sheets = _read_sheets(file_bytes, filename)
     frame, columns, header_index, _ = _find_table(
         sheets, _REQUIRED_STOCK_COLUMNS, "stock"
     )
@@ -163,8 +167,14 @@ def parse_stock_holdings(
         if current_value is None:
             raise ValueError("Stock export must include Closing value or Closing price.")
 
-        symbol = str(symbol_value or "").strip().upper()
-        symbol = symbol if symbol in symbol_set else isin_to_symbol.get(isin, "")
+        raw_symbol = str(symbol_value or "").strip().upper()
+        if raw_symbol and (
+            raw_symbol in symbol_set
+            or (not symbol_set and re.fullmatch(r"[A-Z0-9._-]{1,40}", raw_symbol))
+        ):
+            symbol = raw_symbol
+        else:
+            symbol = isin_to_symbol.get(isin, "")
         if not symbol and name:
             symbol = name_to_symbol.get(_normalized_label(name), "")
         if not symbol and symbol_set:
@@ -198,8 +208,16 @@ def parse_stock_holdings(
     }
 
 
-def parse_mutual_fund_holdings(file_bytes: bytes, filename: str) -> dict[str, Any]:
+def parse_stock_holdings(
+    file_bytes: bytes, filename: str, security_master: pd.DataFrame | None = None
+) -> dict[str, Any]:
     sheets = _read_sheets(file_bytes, filename)
+    return _parse_stock_sheets(sheets, file_bytes, security_master)
+
+
+def _parse_fund_sheets(
+    sheets: Mapping[str, pd.DataFrame], file_bytes: bytes
+) -> dict[str, Any]:
     frame, columns, header_index, _ = _find_table(
         sheets, _REQUIRED_FUND_COLUMNS, "fund"
     )
@@ -240,6 +258,11 @@ def parse_mutual_fund_holdings(file_bytes: bytes, filename: str) -> dict[str, An
     }
 
 
+def parse_mutual_fund_holdings(file_bytes: bytes, filename: str) -> dict[str, Any]:
+    sheets = _read_sheets(file_bytes, filename)
+    return _parse_fund_sheets(sheets, file_bytes)
+
+
 def parse_groww_export(
     file_bytes: bytes, filename: str, security_master: pd.DataFrame | None = None
 ) -> dict[str, Any]:
@@ -247,8 +270,8 @@ def parse_groww_export(
     try:
         _find_table(sheets, _REQUIRED_FUND_COLUMNS, "fund")
     except ValueError:
-        return parse_stock_holdings(file_bytes, filename, security_master)
-    return parse_mutual_fund_holdings(file_bytes, filename)
+        return _parse_stock_sheets(sheets, file_bytes, security_master)
+    return _parse_fund_sheets(sheets, file_bytes)
 
 
 def refresh_holding_prices(
@@ -264,7 +287,7 @@ def refresh_holding_prices(
         else:
             symbol = holding.get("symbol")
             price = stock_prices.get(str(symbol)) if symbol else None
-        if price is not None and price > 0:
+        if price is not None and pd.notna(price) and math.isfinite(float(price)) and float(price) > 0:
             holding["current_price"] = float(price)
             holding["current_value"] = float(holding["quantity"]) * float(price)
             holding["quote_status"] = "refreshed"

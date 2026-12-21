@@ -1,6 +1,6 @@
 # StockAgent Implementation Status
 
-Last updated: 2026-12-13
+Last updated: 2026-12-21
 
 This file is the project handoff record. Update it after every implementation session:
 
@@ -10,6 +10,77 @@ This file is the project handoff record. Update it after every implementation se
 4. Do not overwrite older session entries. Add a new dated entry at the top.
 The newest dated section is authoritative; older dated sections preserve the
 project state at the time and may be superseded by later implementation.
+
+## 2026-12-21 Site fixes, floating UI, and GitHub live link
+
+### Completed
+
+- Fixed critical Market Intelligence mutual-fund crash (`ui/market_intelligence.py`):
+  the real MFAPI list (`https://api.mfapi.in/mf`) returns `schemeCode` and
+  `schemeName` (38,157 schemes), not `category`/`returns`/`risk`/`nav`. Replaced
+  the broken columns with scheme search, a 50-row result table, latest NAV,
+  computed 1M/3M/6M/1Y returns, and `width="stretch"` chart sizing.
+- Guarded `nse_universe()` and `stock_candles()` fetches in
+  `ui/market_intelligence.py`, flattened MultiIndex candlestick columns, and
+  hardened `ui/data.py` (`nse_stock_universe` filtering, 5-day 5m `live_prices`
+  window for off-hours quotes, safe MFAPI parsing, removed duplicate branch).
+- Fixed invisible login headline (`ui/auth.py`): changed `.auth-story-copy h1`
+  from `#ffffff` back to `#0f172a` on the light sky-blue panel, changed
+  `.auth-logo-mark` icon to `#ffffff` on blue gradient, muted `:disabled` submit
+  buttons (`#CBD5E1`/`#475569`), added 12-character password help tooltip, and
+  reserved bottom clearance above the illustration at `1280×712`.
+- Added interactive floating UI (`ui/layout.py`, `ui/auth.py`,
+  `ui/dashboard_page.py`): frosted-glass top command bar, ambient radial hero
+  glow with pulsing cyan IST status dot, floating quote cards with colored top
+  accent strips, sticky frosted-glass bottom/top quick-action dock using
+  Material icons (`Home`, `Portfolio`, `Virtual`, `Markets`, `Watch`),
+  equal-height KPI metric cards (`min-height: 164px`), Dashboard quick-action
+  navigation buttons, subtle hover lift transitions, `prefers-reduced-motion`
+  support, and mobile (`390×844`) header clearance and stacked dock icons.
+- Removed misleading header dropdown chevron and cleared user-scoped session
+  keys on sign-out (`ui/layout.py`, `ui/auth.py`).
+- Fixed `dashboard.py`: cached `database.init_database()` per URL digest (via
+  `@st.cache_resource`) for the real database module so DDL does not re-run on
+  every Streamlit rerun, batched Watchlist live price lookups, formatted
+  Watchlist timestamps in IST, added Watchlist add/update/remove controls, and
+  wired Settings to load/save `full_name` and `risk_profile` via the new
+  validated `database.update_user_profile()` helper.
+- Hardened `database.py`: added `update_user_profile()` and `FOR UPDATE` row
+  locking on `virtual_positions` in `virtual_buy`/`virtual_sell`.
+- Hardened `portfolio_data.py` and `ui/portfolio.py`: parsed uploaded CSV/XLSX
+  files once, preserved valid uploaded symbols when NSE security master is
+  empty, ignored placeholder dash/NA strings in optional fields, rejected
+  non-finite prices in `refresh_holding_prices`, split ETFs in a single pass,
+  and guarded table rounding/styling against `NaN`/`None`.
+- Hardened `ui/virtual_portfolio.py`: batched all active position quotes into
+  one `live_prices()` call, guarded deselected exchange, added flash notice +
+  `st.rerun()` after trades, defaulted sell price to live price/avg cost,
+  unified `"symbol"` key in local fallback, and formatted transaction history
+  without exposing raw UUIDs with IST timestamps.
+- Fixed flat-price RSI edge case in `market_data.py` (`50.0` neutral when both
+  average gain and loss are zero).
+- Updated `.env.example` with optional `GEMINI_API_KEY` placeholder and made
+  `tests/qa_browser_check.py` cross-platform (no hardcoded Windows paths).
+- Removed stray duplicate `_.gitignore` (strict subset of `.gitignore`).
+- Added live site link (`https://stockagent-commandcentre.streamlit.app/`) to
+  `README.md`, synced `DESIGN_SPEC.md`, and set GitHub repository homepage URL
+  and description via `gh repo edit`.
+
+### QA
+
+- `.venv/bin/python -m unittest tests.qa_market_check tests.qa_dashboard_check tests.qa_database_check tests.qa_portfolio_check -v` — passed, 38 tests (expanded with real MFAPI schema test, Watchlist batching/IST test, Settings persistence test, floating dock/quick-action test, `update_user_profile` validation test, `FOR UPDATE` lock test, neutral RSI test, symbol-preservation test, and non-finite price test; isolated `@st.cache_data` between AppTests).
+- `.venv/bin/python -m py_compile app.py dashboard.py database.py market_data.py portfolio_data.py portfolio_refresh.py morning_refresh.py ui/__init__.py ui/constants.py ui/auth.py ui/data.py ui/layout.py ui/dashboard_page.py ui/portfolio.py ui/market_intelligence.py ui/virtual_portfolio.py tests/qa_browser_check.py tests/qa_dashboard_check.py tests/qa_database_check.py tests/qa_market_check.py tests/qa_portfolio_check.py` — passed.
+- `.venv/bin/python -c "import tomllib, pathlib; tomllib.loads(pathlib.Path('.streamlit/config.toml').read_text(encoding='utf-8')); print('config.toml OK')"` — passed.
+- `git --no-pager diff --check` — passed.
+- Live browser visual QA on `http://localhost:8503` (login page): verified dark `#0f172a` headline contrast, white logo mark bars, muted disabled button state, zero illustration overlap at `1280×712`, Create Account password tooltip, and zero horizontal overflow on `390×844` mobile.
+- Live browser visual QA on `http://localhost:8504` (synthetic authenticated preview): verified floating glass top bar, pulsing cyan hero dot, live Yahoo Finance index cards, `"Paper only"` label, centered Material-icon floating dock with zero overlap, sidebar Sign out clearance at `900px`, mobile header clearance, and real MFAPI scheme count (`50 of 38,157 matching scheme(s)`). Updated mobile dock to stack icons over labels and added `min-height: 164px` on KPI cards after inspection. Note: the sandbox browser preview returned HTTP 403 on lazy Streamlit static JS/CSS chunks from the external scratch path (`Selectbox`/`DataFrame` CSS), whereas Streamlit Cloud serves directly from the repo root.
+- Live API probes: MFAPI returned 38,157 schemes (`schemeCode`, `schemeName`, `isinGrowth`, `isinDivReinvestment`), NSE master returned 2,668 rows, Yahoo Finance returned NIFTY 50, SENSEX, and NIFTY BANK quotes.
+- Live PostgreSQL connection and hosted GitHub Actions refresh were not executed in this environment (secrets are private to the owner).
+
+### Unresolved and first next step
+
+- First next step: verify the automatic Streamlit Community Cloud redeploy of `https://stockagent-commandcentre.streamlit.app/` after pushing to `origin/main`, and confirm `DATABASE_URL` secret + `STOCKAGENT_USERNAME` variable are set in GitHub Actions (**Settings > Secrets and variables > Actions**) so scheduled weekday refreshes stop failing preflight.
+- Re-check the two latest micro-polish CSS tweaks (mobile stacked dock labels and `min-height: 164px` KPI cards) on the live Streamlit Cloud deployment (no 403 chunk issues there).
 
 ## 2026-12-20 Scheduled refresh workflow diagnostics
 

@@ -1,15 +1,32 @@
+import os
+import shutil
+from pathlib import Path
+
 from playwright.sync_api import sync_playwright
 
 
-BASE_URL = "http://127.0.0.1:8503"
+BASE_URL = os.getenv("STOCKAGENT_QA_URL", "http://127.0.0.1:8503")
+REPO_ROOT = Path(__file__).resolve().parents[1]
+CHROME_PATH = os.getenv("CHROME_EXECUTABLE") or next(
+    (
+        candidate
+        for candidate in (
+            shutil.which("google-chrome"),
+            shutil.which("chromium"),
+            shutil.which("chromium-browser"),
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        )
+        if candidate and Path(candidate).exists()
+    ),
+    None,
+)
 
 
 with sync_playwright() as playwright:
-    browser = playwright.chromium.launch(
-        headless=True,
-        executable_path=r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-        args=["--no-sandbox"],
-    )
+    launch_kwargs = {"headless": True, "args": ["--no-sandbox"]}
+    if CHROME_PATH:
+        launch_kwargs["executable_path"] = CHROME_PATH
+    browser = playwright.chromium.launch(**launch_kwargs)
     page = browser.new_page(viewport={"width": 1440, "height": 900})
     console_errors = []
     page_errors = []
@@ -22,7 +39,7 @@ with sync_playwright() as playwright:
         state="visible", timeout=60000
     )
     page.locator(".auth-illustration").wait_for(state="visible", timeout=10000)
-    page.screenshot(path=r"D:\Projects\StockAgent\qa_login.png", full_page=True)
+    page.screenshot(path=str(REPO_ROOT / "qa_login.png"), full_page=True)
     desktop_layout = page.evaluate("""
         () => {
             const left = document.querySelector('.st-key-auth-left').getBoundingClientRect();
@@ -32,6 +49,9 @@ with sync_playwright() as playwright:
                 Math.abs(left.right - right.left) < 1;
         }
     """)
+    headline_color = page.locator(".auth-story-copy h1").evaluate(
+        "(node) => getComputedStyle(node).color"
+    )
 
     body = page.locator("body").inner_text(timeout=10000)
     expected_copy = [
@@ -81,7 +101,7 @@ with sync_playwright() as playwright:
         for label in ("Full name", "Username", "Password", "Confirm password")
     )
     page.screenshot(
-        path=r"D:\Projects\StockAgent\qa_login_create_account.png",
+        path=str(REPO_ROOT / "qa_login_create_account.png"),
         full_page=True,
     )
 
@@ -93,6 +113,7 @@ with sync_playwright() as playwright:
 
     checks = {
         "LOGIN_COPY_COMPLETE": not missing_copy,
+        "HEADLINE_DARK_CONTRAST": headline_color == "rgb(15, 23, 42)",
         "DESKTOP_SPLIT_SCREEN": desktop_layout,
         "ILLUSTRATION_LOADED": illustration_loaded,
         "ILLUSTRATION_HAS_ACCESSIBLE_NAME": illustration_has_alt,
@@ -107,6 +128,7 @@ with sync_playwright() as playwright:
     }
     for label, passed in checks.items():
         print(label, passed)
+    print("HEADLINE_COLOR", headline_color)
     print("MISSING_COPY", missing_copy)
     print("SEGMENTED_TAB_WIDTHS", tab_widths)
     print("PAGE_ERRORS", page_errors)

@@ -1,23 +1,34 @@
 # StockAgent
 
+**Live site:** [https://stockagent-commandcentre.streamlit.app/](https://stockagent-commandcentre.streamlit.app/)
+**Repository:** [niteshctz25/StockAgent](https://github.com/niteshctz25/StockAgent)
+
 ## Live market dashboard
 
-- The authenticated shell uses a light sky-blue theme and a global quote strip
-  for NIFTY 50, SENSEX, and NIFTY BANK. Quotes come from Yahoo Finance, are
-  cached for five minutes, and may be delayed; unavailable quotes are labeled
-  instead of replaced with sample values.
+- The authenticated shell uses a light sky-blue theme with floating frosted-glass
+  cards, hover elevation, a pulsing live timestamp pill, an ambient hero banner,
+  a floating quick-action navigation dock, and a global quote strip for NIFTY 50,
+  SENSEX, and NIFTY BANK. Quotes come from Yahoo Finance, are cached for five
+  minutes, and may be delayed; unavailable quotes are labeled instead of replaced
+  with sample values.
 - The sidebar contains Dashboard, My Portfolio, Virtual Portfolio, Market
   Intelligence, Watchlist, and Settings. Stock/ETF research and mutual-fund
-  performance are grouped under Market Intelligence. Saved holdings have
-  All holdings, Stocks, ETFs, and Mutual funds tabs.
+  scheme search/NAV history are grouped under Market Intelligence. Saved holdings
+  have All holdings, Stocks, ETFs, and Mutual funds tabs.
 - Dashboard portfolio totals come from the signed-in user's saved Groww
-  statements. Virtual paper-trading totals remain separate. The global search
-  opens Market Intelligence and does not start a scan automatically.
-- Uses 5-minute NSE candles for the latest available market price.
+  statements, with quick-action buttons routing to My Portfolio, Virtual
+  Portfolio, and Market Intelligence. Virtual paper-trading totals remain
+  separate. The global search opens Market Intelligence and does not start a scan
+  automatically.
+- Watchlist supports user-scoped add/update/remove controls, batched live price
+  lookups, and IST timestamps. Settings persists full name and risk profile to
+  PostgreSQL.
+- Uses 5-minute NSE candles (5-day window for off-hours availability) for the
+  latest available market price.
 - Caches current-price data for 1 hour and technical analysis for 5 minutes;
   data refreshes on a user-initiated portfolio update or scheduled run, not on
   a background UI timer.
-- Stock and ETF searches match against the NSE symbol universe before the
+- Stock and ETF searches match against the NSE equity universe before the
   scanner applies its selected limit. Scans are explicit, capped at 200
   symbols, and their displayed results persist until another scan is started.
 - The 1-minute or 5-minute feed depends on Yahoo Finance availability and may be delayed.
@@ -83,6 +94,7 @@ the required database and username settings before installing dependencies.
 
 ## Recommended live hosting
 
+Live app: [https://stockagent-commandcentre.streamlit.app/](https://stockagent-commandcentre.streamlit.app/).
 Source repository: [niteshctz25/StockAgent](https://github.com/niteshctz25/StockAgent).
 
 Use GitHub as the source repository, Streamlit Community Cloud to run the

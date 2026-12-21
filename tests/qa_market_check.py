@@ -108,6 +108,20 @@ class MarketHelperTests(unittest.TestCase):
         with patch.object(yf, "download", return_value=invalid_history):
             self.assertEqual(market_index_quotes(), {})
 
+    def test_flat_price_history_reports_neutral_rsi(self):
+        dates = pd.date_range("2025-01-01", periods=260, freq="D")
+        history = pd.DataFrame(
+            {
+                "Close": np.full(len(dates), 100.0),
+                "Volume": np.full(len(dates), 1000.0),
+            },
+            index=dates,
+        )
+        with patch.object(yf, "download", return_value=history):
+            result = analyse_symbols(("FLATCO",))
+
+        self.assertEqual(result.iloc[0]["rsi"], 50.0)
+
 
 if __name__ == "__main__":
     unittest.main()

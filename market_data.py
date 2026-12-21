@@ -127,8 +127,13 @@ def analyse_symbols(symbols: Iterable[str], *, strict: bool = False) -> pd.DataF
                 delta = close.diff()
                 gain = delta.clip(lower=0).ewm(alpha=1 / 14, adjust=False).mean()
                 loss = -delta.clip(upper=0).ewm(alpha=1 / 14, adjust=False).mean()
-                rs = gain.iloc[-1] / loss.iloc[-1] if loss.iloc[-1] else np.inf
-                rsi = 100 - (100 / (1 + rs))
+                avg_gain = float(gain.iloc[-1])
+                avg_loss = float(loss.iloc[-1])
+                if avg_loss == 0:
+                    rsi = 50.0 if avg_gain == 0 else 100.0
+                else:
+                    rs = avg_gain / avg_loss
+                    rsi = 100 - (100 / (1 + rs))
 
                 ema12 = close.ewm(span=12, adjust=False).mean()
                 ema26 = close.ewm(span=26, adjust=False).mean()

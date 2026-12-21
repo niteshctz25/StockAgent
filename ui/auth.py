@@ -15,8 +15,13 @@ def _activate_user(stockagent_db, user_id: str) -> None:
     st.session_state["authenticated"] = True
     st.session_state["username"] = profile["username"]
     st.session_state["full_name"] = profile["full_name"]
+    st.session_state["risk_profile"] = profile.get("risk_profile", "MODERATE")
     st.session_state["active_nav"] = "Dashboard"
     st.session_state.pop("virtual_transactions", None)
+    st.session_state.pop("screener_scan_result", None)
+    st.session_state.pop("screener_scan_details", None)
+    st.session_state.pop("portfolio_refresh_notice", None)
+    st.session_state.pop("virtual_trade_notice", None)
     st.rerun()
 
 
@@ -53,7 +58,7 @@ def render_authentication(stockagent_db) -> None:
         overflow: hidden;
         box-sizing: border-box;
         min-height: 100vh;
-        padding: clamp(36px, 6vw, 88px);
+        padding: clamp(28px, 4.5vw, 68px) clamp(32px, 5vw, 76px) clamp(185px, 27vh, 250px);
         display: flex;
         flex-direction: column;
         color: #0f172a;
@@ -88,7 +93,7 @@ def render_authentication(stockagent_db) -> None:
         flex: 0 0 44px;
         border: 1px solid rgba(125,211,252,.65);
         border-radius: 13px;
-        color: #0f172a;
+        color: #ffffff;
         background: linear-gradient(145deg, #0EA5E9, #2563EB);
         box-shadow: 0 0 28px rgba(14,165,233,.35);
     }
@@ -103,10 +108,10 @@ def render_authentication(stockagent_db) -> None:
     }
     .auth-story-copy {
         max-width: 610px;
-        margin-top: clamp(45px, 9vh, 105px);
+        margin-top: clamp(24px, 5vh, 64px);
     }
     .auth-story-copy h1 {
-        color: #ffffff;
+        color: #0f172a;
         font-size: clamp(34px, 4vw, 52px);
         line-height: 1.08;
         letter-spacing: -1.4px;
@@ -141,7 +146,7 @@ def render_authentication(stockagent_db) -> None:
         left: 0;
         bottom: 0;
         width: 100%;
-        height: 34%;
+        height: 30%;
         object-fit: contain;
         object-position: center bottom;
         opacity: .82;
@@ -154,13 +159,13 @@ def render_authentication(stockagent_db) -> None:
         display: flex;
         flex-direction: column;
         justify-content: center;
-        padding: 48px clamp(24px, 6vw, 110px) !important;
+        padding: 28px clamp(24px, 6vw, 110px) !important;
         background: rgba(255,255,255,.94);
     }
     .auth-brand {
         color: #0f172a;
         font-size: 22px;
-        margin-bottom: 40px;
+        margin-bottom: 24px;
     }
     .auth-brand .auth-logo-mark { width: 40px; height: 40px; flex-basis: 40px; }
     .auth-heading {
@@ -173,7 +178,7 @@ def render_authentication(stockagent_db) -> None:
     .auth-subheading {
         color: #475569;
         font-size: 15px;
-        margin: 0 0 24px;
+        margin: 0 0 20px;
     }
     .st-key-auth-right [role="tablist"] {
         display: flex;
@@ -201,7 +206,7 @@ def render_authentication(stockagent_db) -> None:
     }
     .st-key-auth-right [data-testid="stForm"] {
         border: 0;
-        padding: 22px 0 0;
+        padding: 18px 0 0;
         background: transparent;
         box-shadow: none;
     }
@@ -211,7 +216,7 @@ def render_authentication(stockagent_db) -> None:
         font-weight: 650;
     }
     .st-key-auth-right [data-testid="stTextInput"] input {
-        min-height: 48px;
+        min-height: 46px;
         border: 1px solid #bfdbfe;
         border-radius: 10px;
         background: #FFFFFF;
@@ -221,17 +226,48 @@ def render_authentication(stockagent_db) -> None:
         box-shadow: 0 0 0 3px rgba(14,165,233,.14);
     }
     .st-key-auth-right [data-testid="stFormSubmitButton"] button {
-        min-height: 50px;
+        min-height: 48px;
         border: 0;
         border-radius: 10px;
         color: #FFFFFF;
         background: #2563eb;
         font-weight: 700;
         box-shadow: 0 8px 20px rgba(14,165,233,.20);
+        transition: transform .18s ease, box-shadow .18s ease, background-color .18s ease;
     }
-    .st-key-auth-right [data-testid="stFormSubmitButton"] button:hover {
+    .st-key-auth-right [data-testid="stFormSubmitButton"] button:disabled {
+        background: #cbd5e1 !important;
+        color: #475569 !important;
+        box-shadow: none !important;
+        cursor: not-allowed !important;
+        opacity: .85 !important;
+        transform: none !important;
+    }
+    .auth-story::before {
+        content: "";
+        position: absolute;
+        z-index: -1;
+        right: -70px;
+        top: 12%;
+        width: 260px;
+        height: 260px;
+        border-radius: 50%;
+        background: radial-gradient(circle, rgba(14,165,233,.20), transparent 70%);
+        animation: auth-float 7s ease-in-out infinite;
+        pointer-events: none;
+    }
+    @keyframes auth-float {
+        0%, 100% { transform: translateY(0px); }
+        50% { transform: translateY(-14px); }
+    }
+    .st-key-auth-right [data-testid="stFormSubmitButton"] button:hover:not(:disabled) {
         color: #FFFFFF;
         background: #1d4ed8;
+        transform: translateY(-2px);
+        box-shadow: 0 12px 26px rgba(37,99,235,.28);
+    }
+    .st-key-auth-right [role="tab"] {
+        transition: background-color .18s ease, color .18s ease, box-shadow .18s ease;
     }
     .auth-footer {
         color: #475569;
@@ -254,6 +290,12 @@ def render_authentication(stockagent_db) -> None:
         }
         .auth-brand { margin-bottom: 25px; }
         .auth-footer { white-space: normal; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after {
+            animation: none !important;
+            transition: none !important;
+        }
     }
     </style>
     """, unsafe_allow_html=True)
@@ -332,7 +374,10 @@ def render_authentication(stockagent_db) -> None:
                     "Username", key="auth_create_username", max_chars=32
                 )
                 create_password = st.text_input(
-                    "Password", type="password", key="auth_create_password"
+                    "Password",
+                    type="password",
+                    key="auth_create_password",
+                    help="Use at least 12 characters (max 72 bytes).",
                 )
                 confirm_password = st.text_input(
                     "Confirm password", type="password", key="auth_confirm_password"

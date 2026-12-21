@@ -256,6 +256,33 @@ def get_user_profile(user_id: str) -> dict[str, str] | None:
     }
 
 
+def update_user_profile(user_id: str, full_name: str, risk_profile: str) -> dict[str, str]:
+    user_id = _validated_user_id(user_id)
+    clean_name = str(full_name or "").strip()
+    if not clean_name or len(clean_name) > 150:
+        raise ValueError("Enter a full name of no more than 150 characters.")
+    clean_risk = str(risk_profile or "").strip().upper()
+    if clean_risk not in ("CONSERVATIVE", "MODERATE", "AGGRESSIVE"):
+        raise ValueError("Select a valid risk profile.")
+    with connect() as conn:
+        row = conn.execute(
+            """
+            UPDATE users
+            SET full_name = %s, risk_profile = %s
+            WHERE user_id = %s::uuid
+            RETURNING username, full_name, risk_profile
+            """,
+            (clean_name, clean_risk, user_id),
+        ).fetchone()
+    if not row:
+        raise LookupError("Account profile not found.")
+    return {
+        "username": row[0],
+        "full_name": row[1] or row[0],
+        "risk_profile": row[2],
+    }
+
+
 def touch_login(user_id: str) -> None:
     user_id = _validated_user_id(user_id)
     with connect() as conn:
@@ -977,6 +1004,7 @@ def virtual_buy(user_id: str, stock_symbol: str, stock_name: str, exchange: str,
             SELECT remaining_quantity, cost_basis
             FROM virtual_positions
             WHERE user_id = %s::uuid AND stock_symbol = %s AND exchange = %s
+            FOR UPDATE
             """,
             (user_id, stock_symbol.upper(), exchange),
         ).fetchone()
@@ -1042,6 +1070,7 @@ def virtual_sell(user_id: str, stock_symbol: str, exchange: str, transaction_dat
             SELECT stock_name, remaining_quantity, cost_basis
             FROM virtual_positions
             WHERE user_id = %s::uuid AND stock_symbol = %s AND exchange = %s
+            FOR UPDATE
             """,
             (user_id, stock_symbol.upper(), exchange),
         ).fetchone()

@@ -1,7 +1,0 @@
-.env
-.env.*
-!.env.example
-.streamlit/secrets.toml
-*.csv
-*.xlsx
-__pycache__/

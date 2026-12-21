@@ -43,28 +43,28 @@ def render_portfolio_imports(stockagent_db) -> None:
         for index, uploaded_file in enumerate(uploaded_files, start=1):
             try:
                 file_bytes = uploaded_file.getvalue()
-                parsed = parse_groww_export(file_bytes, uploaded_file.name)
-                if parsed["asset_type"] in seen_asset_types:
-                    raise ValueError(
-                        "Select no more than one statement for each asset type."
-                    )
-                if parsed["asset_type"] == "STOCK":
+                if master is None:
                     try:
-                        if master is None:
-                            master = nse_security_master()
-                        parsed = parse_groww_export(
-                            file_bytes, uploaded_file.name, master
-                        )
+                        master = nse_security_master()
                     except Exception as exc:
                         logging.error(
                             "NSE security mapping unavailable during import (%s).",
                             type(exc).__name__,
                         )
-                        st.warning(
-                            "Stock names and statement P&L were imported, but symbol "
-                            "mapping could not be refreshed. Automatic price updates "
-                            "will need a successful NSE reference-data fetch."
-                        )
+                        master = pd.DataFrame(columns=["symbol", "name", "series", "isin"])
+                parsed = parse_groww_export(
+                    file_bytes, uploaded_file.name, master if not master.empty else None
+                )
+                if parsed["asset_type"] in seen_asset_types:
+                    raise ValueError(
+                        "Select no more than one statement for each asset type."
+                    )
+                if parsed["asset_type"] == "STOCK" and master.empty:
+                    st.warning(
+                        "Stock names and statement P&L were imported, but symbol "
+                        "mapping could not be refreshed. Automatic price updates "
+                        "will need a successful NSE reference-data fetch."
+                    )
                 changed = stockagent_db.save_user_portfolio_import(
                     current_user_id,
                     parsed["asset_type"],
@@ -160,17 +160,17 @@ def render_portfolio_imports(stockagent_db) -> None:
 
     stock_holdings = saved_imports.get("STOCK", {}).get("holdings", [])
     fund_holdings = saved_imports.get("MUTUAL_FUND", {}).get("holdings", [])
-    etf_holdings = [
-        holding for holding in stock_holdings
+    etf_holdings = []
+    ordinary_stocks = []
+    for holding in stock_holdings:
         if re.search(
             r"\bETF\b|\bBEES\b|BEES$",
             f"{holding.get('name', '')} {holding.get('symbol', '')}",
             flags=re.IGNORECASE,
-        )
-    ]
-    ordinary_stocks = [
-        holding for holding in stock_holdings if holding not in etf_holdings
-    ]
+        ):
+            etf_holdings.append(holding)
+        else:
+            ordinary_stocks.append(holding)
 
     def render_holdings_table(rows, label, imported_file=None):
         if not rows:
@@ -196,14 +196,21 @@ def render_portfolio_imports(stockagent_db) -> None:
                 "Current value": holding["current_value"],
                 "P&L": holding["pnl"],
                 "Return %": (
-                    float(holding["pnl"]) / invested * 100 if invested else 0
+                    float(holding["pnl"]) / invested * 100 if invested else 0.0
                 ),
                 "Price status": holding.get("quote_status", "statement"),
             })
-        holdings_frame = pd.DataFrame(display_rows).round(2)
+        holdings_frame = pd.DataFrame(display_rows)
+        numeric_cols = [
+            "Units", "Average cost", "Current price / NAV",
+            "Invested", "Current value", "P&L", "Return %",
+        ]
+        for col in numeric_cols:
+            holdings_frame[col] = pd.to_numeric(holdings_frame[col], errors="coerce").round(2)
         styled_holdings = holdings_frame.style.map(
             lambda value: (
-                "color: #15803d" if value > 0
+                "color: #64748b" if pd.isna(value)
+                else "color: #15803d" if value > 0
                 else "color: #b91c1c" if value < 0
                 else "color: #64748b"
             ),
@@ -353,8 +360,12 @@ def render_portfolio_imports(stockagent_db) -> None:
         }
         for item in latest_report["recommendations"]
     ]
+    report_frame = pd.DataFrame(report_rows)
+    for col in ("Confidence", "Target 1M", "Target 2M", "Target 3M", "Target 6M", "Target 1Y"):
+        if col in report_frame.columns:
+            report_frame[col] = pd.to_numeric(report_frame[col], errors="coerce").round(2)
     st.dataframe(
-        pd.DataFrame(report_rows).round(2),
+        report_frame,
         hide_index=True,
         width="stretch",
         alt="AI research ratings and price targets for held holdings and new stock candidates",

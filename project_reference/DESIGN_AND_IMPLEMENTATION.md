@@ -1,6 +1,6 @@
 # StockAgent design and implementation reference
 
-Last updated: 2026-12-13
+Last updated: 2026-12-21
 
 This is the consolidated backup reference for future StockAgent sessions. It
 records the user's design direction, the current application state, the
@@ -184,6 +184,38 @@ Preserve these architectural constraints:
   `python -m unittest tests.qa_market_check tests.qa_dashboard_check tests.qa_database_check tests.qa_portfolio_check`
   passed all 30 checks. Live PostgreSQL and browser screenshot verification
   were not performed during this redesign.
+
+### 2026-12-21 bug fixes, interactive floating UI, and live link
+
+- Live URL `https://stockagent-commandcentre.streamlit.app/` added to
+  `README.md` and GitHub repository metadata (`homepageUrl`).
+- Fixed Market Intelligence mutual-fund crash against the real MFAPI catalogue
+  (`schemeCode`, `schemeName`, 38,157 schemes) with search, 50-row results,
+  latest NAV, computed 1M/3M/6M/1Y returns, and `width="stretch"` charts.
+- Fixed login contrast (`#0F172A` headline, `#FFFFFF` logo bars), muted
+  disabled submit buttons (`#CBD5E1`/`#475569`), password length hint, and
+  bottom illustration clearance at `1280×712`.
+- Added floating UI system across `ui/layout.py`, `ui/auth.py`, and
+  `ui/dashboard_page.py`: frosted-glass top command bar, ambient radial hero
+  with pulsing cyan IST status dot, elevated quote cards with colored top
+  accent strips, sticky Material-icon floating quick-action dock (stacked
+  icon+label on `<=700px` mobile), equal-height KPI metric cards
+  (`min-height: 164px`), Dashboard quick-action buttons, hover lift transitions,
+  and `prefers-reduced-motion` support.
+- Added `database.update_user_profile()`, wired Settings persistence, added
+  Watchlist add/update/remove controls + batched quotes + IST timestamps, cached
+  startup `init_database()` per URL digest for the real DB module, added
+  `FOR UPDATE` row locks on `virtual_positions`, batched virtual portfolio
+  quotes with trade reruns and IST history formatting, optimized single-pass
+  Groww parsing (preserving valid symbols when NSE master is empty and
+  handling dash/NA placeholders), fixed flat-price RSI (`50.0`), updated
+  `.env.example`, made `tests/qa_browser_check.py` cross-platform, and removed
+  stray duplicate `_.gitignore`.
+- QA on 2026-12-21:
+  `.venv/bin/python -m unittest tests.qa_market_check tests.qa_dashboard_check tests.qa_database_check tests.qa_portfolio_check -v`
+  passed all 38 tests; `py_compile`, `.streamlit/config.toml` TOML parse, and
+  `git diff --check` passed; login (`8503`) and synthetic authenticated shell
+  (`8504`) were visually inspected in Chromium.
 
 ### Environment and QA findings
 

@@ -342,6 +342,45 @@ class PortfolioImportTests(unittest.TestCase):
         self.assertEqual(finish_run.call_args.args[2], "PARTIAL")
         save_report.assert_not_called()
 
+    def test_stock_import_preserves_valid_symbol_without_security_master(self):
+        workbook = _xlsx_bytes(
+            [
+                ["Stock Name", "Symbol", "Quantity", "Average buy price", "Closing price"],
+                ["Example Industries", "EXAMPLE", 5, 100, "-"],
+            ],
+            "Holdings",
+        )
+        with self.assertRaisesRegex(ValueError, "Closing value or Closing price"):
+            parse_groww_export(workbook, "stocks.xlsx", None)
+
+        workbook_with_value = _xlsx_bytes(
+            [
+                ["Stock Name", "Symbol", "Quantity", "Average buy price", "Closing price", "Closing value"],
+                ["Example Industries", "EXAMPLE", 5, 100, "-", 600],
+            ],
+            "Holdings",
+        )
+        parsed = parse_groww_export(workbook_with_value, "stocks.xlsx", None)
+        self.assertEqual(parsed["holdings"][0]["symbol"], "EXAMPLE")
+        self.assertEqual(parsed["holdings"][0]["current_price"], 120.0)
+
+    def test_refresh_ignores_non_finite_stock_prices(self):
+        holding = {
+            "symbol": "EXAMPLE",
+            "name": "Example Industries",
+            "asset_type": "STOCK",
+            "quantity": 10,
+            "avg_price": 100,
+            "invested": 1000,
+            "current_price": 110,
+            "current_value": 1100,
+            "pnl": 100,
+            "quote_status": "statement",
+        }
+        refreshed = refresh_holding_prices([holding], {"EXAMPLE": float("nan")}, {})
+        self.assertEqual(refreshed[0]["quote_status"], "stale")
+        self.assertEqual(refreshed[0]["current_value"], 1100)
+
 
 if __name__ == "__main__":
     unittest.main()

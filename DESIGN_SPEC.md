@@ -471,33 +471,41 @@ the Market Intelligence page.
 - A scan runs only after the user clicks its button; its result is retained in
   session state rather than recomputed on every app rerun.
 - Sectors section is currently a placeholder.
-- Mutual-fund list uses MFAPI.
-- NAV chart height: 300 px.
+- Mutual-fund section searches the real MFAPI scheme catalogue (`code`, `name`)
+  and displays up to 50 matching schemes. Selecting a fund and clicking "Show
+  NAV history" displays latest NAV, as-of date, computed 1M/3M/6M/1Y returns
+  (when sufficient history exists), and a 300 px NAV chart (`width="stretch"`).
 - Charts and risk values must remain labeled as informational.
 
 ## 19. Watchlist route
 
 - Title: “My watchlist”.
+- Expandable “Add or update watchlist symbol” form backed by
+  `database.add_watchlist_item` (symbol, asset type, optional target buy price,
+  optional notes).
 - Table fields:
   - symbol
   - asset type
-  - current price
+  - current price (batched Yahoo Finance lookup)
   - target buy price
-  - added timestamp
+  - notes
+  - added timestamp formatted in IST
+- Remove control backed by `database.remove_watchlist_item` scoped by `user_id`.
 - Missing database configuration shows a persistence warning.
-- Add/remove controls are not complete on the route itself.
 
 ## 20. Settings route
 
 - Title: Settings.
-- Two-column top row:
+- Two-column profile form backed by `database.update_user_profile`:
   - Full name
   - Risk profile
 - Risk profile options:
   - CONSERVATIVE
   - MODERATE
   - AGGRESSIVE
-- Default: MODERATE.
+- Default: MODERATE (loaded from `users.risk_profile`).
+- Save button validates and persists changes to PostgreSQL and updates the
+  active session display name and risk profile.
 - Database status is disabled/read-only.
 - Copy states that portfolio statements are user-scoped and AI keys belong in
   private app secrets; Groww API credentials are not accepted by the current app.
@@ -505,8 +513,9 @@ the Market Intelligence page.
 ## 21. Active split-screen authentication
 
 The source of truth is `project_reference/assets/LoginPage.png`. The active
-implementation is `_render_authentication` in `dashboard.py`; `app.py` runs
-that dashboard entry point. Desktop screenshots were checked in Chromium.
+implementation is `render_authentication` in `ui/auth.py`; `app.py` runs
+`dashboard.py`, which gates unauthenticated sessions into `ui/auth.py`. Desktop
+and mobile screenshots were verified in Chromium.
 
 ### Full-screen geometry
 
@@ -515,7 +524,8 @@ that dashboard entry point. Desktop screenshots were checked in Chromium.
 - Root vertical gap before the two columns: 0 px.
 - Two equal-width columns, `gap=None`; desktop panel split: 50% / 50%.
 - Both panel minimum heights: `100vh`.
-- Login background: white.
+- Login background: light airy sky-blue gradient with subtle ambient glow orb
+  (disabled under `prefers-reduced-motion`).
 - Narrow screens: Streamlit columns stack at its 640 px wrapping breakpoint.
 - Auth CSS adjusts panel spacing under 850 px; left story min-height becomes
   480 px and right panel uses natural content height.
@@ -525,43 +535,47 @@ that dashboard entry point. Desktop screenshots were checked in Chromium.
 - Panel background:
   `radial-gradient(ellipse at 75% 30%, rgba(14,165,233,.12), transparent 42%)`
   over `linear-gradient(135deg, #E0F2FE 0%, #F0F9FF 100%)`.
-- Panel padding: `clamp(36px, 6vw, 88px)`.
+- Panel padding reserves bottom clearance (`clamp(185px, 27vh, 250px)`) so the
+  bottom illustration does not overlap feature items on shorter desktop heights.
 - Overflow: hidden; isolated stacking context.
 - Brand row: 24 px, weight 750, letter spacing `-0.4px`, 12 px gap.
 - Logo tile: 44 × 44 px, 13 px radius, 1 px translucent cyan border,
-  gradient `#0EA5E9` → `#2563EB`, blue glow.
-- Headline block top margin: `clamp(45px, 9vh, 105px)`.
+  gradient `#0EA5E9` → `#2563EB`, white `#FFFFFF` bar icon, blue glow.
+- Headline block top margin: `clamp(24px, 5vh, 64px)`.
 - Headline: `clamp(34px, 4vw, 52px)`, line-height 1.08, letter spacing
   `-1.4px`, `#0F172A`, bottom margin 18 px.
 - Subtitle: max width 560 px, 17 px, line-height 1.7, `#475569`.
 - Feature list: 15 px, weight 550, `#0F172A`; top margin 32 px; 17 px between
   rows; 24 px sky-blue `#0284C7` line icons.
 - Illustration: `static/login-illustration.svg`, transparent cyan analyst,
-  candlesticks and rising trendline; width 100%, height 34%, anchored bottom,
+  candlesticks and rising trendline; width 100%, height 30%, anchored bottom,
   `object-fit: contain`, opacity .82, multiply blend mode.
 
 ### Right sign-in and create-account panel
 
-- Panel: white, minimum height 100 vh, vertically centered.
-- Desktop horizontal padding: `48px clamp(24px, 6vw, 110px)`.
+- Panel: white (`rgba(255,255,255,.94)`), minimum height 100 vh, vertically centered.
+- Desktop padding: `28px clamp(24px, 6vw, 110px)`.
 - Mobile horizontal padding: 28 px; top 38 px, bottom 48 px.
-- Brand row: 22 px, weight 750, 12 px gap; bottom margin 40 px (25 px on mobile).
-- Logo tile: 40 × 40 px, 13 px radius, same gradient and blue glow.
+- Brand row: 22 px, weight 750, 12 px gap; bottom margin 24 px.
+- Logo tile: 40 × 40 px, 13 px radius, white icon, same gradient and blue glow.
 - Heading: “Welcome back”; 32 px, weight 750, color `#0F172A`, letter spacing
   `-0.7px`.
-- Supporting copy: 15 px, `#64748B`, 24 px bottom margin.
+- Supporting copy: 15 px, `#475569`, 20 px bottom margin.
 - Switcher: native Streamlit tabs, equal-width 42 px controls; 5 px gap and
   padding; `#EFF6FF` track, 12 px radius. Selected item is white with a subtle
   shadow and blue `#2563EB` text; the default underline is hidden.
-- Forms: native Streamlit forms, no outer border; 22 px top padding.
+- Forms: native Streamlit forms, no outer border; 18 px top padding.
 - Field labels: 13 px, weight 650, `#243B53`.
-- Inputs: minimum 48 px, white, 1 px `#BFDBFE` border, 10 px radius. Focus
+- Inputs: minimum 46 px, white, 1 px `#BFDBFE` border, 10 px radius. Focus
   border `#0284C7` with `0 0 0 3px rgba(14,165,233,.14)` ring.
-- Password inputs retain Streamlit's native visibility toggle.
-- Primary action: minimum 50 px, full width, 10 px radius, white 700-weight
-  text, `#2563EB` background, `#1D4ED8` hover, soft blue shadow.
+- Password inputs retain Streamlit's native visibility toggle; Create Account
+  password shows a help tooltip stating the 12-character minimum (max 72 bytes).
+- Primary action: minimum 48 px, full width, 10 px radius, white 700-weight
+  text, `#2563EB` background, `#1D4ED8` hover lift, soft blue shadow.
+- Disabled action: muted `#CBD5E1` background with `#475569` text, no shadow,
+  `cursor: not-allowed`.
 - Footer: centered uppercase telemetry caption; 10 px, 700 weight,
-  `#64748B`, `.8px` letter spacing, 30 px top margin. One line on desktop and
+  `#475569`, `.8px` letter spacing, 30 px top margin. One line on desktop and
   allowed to wrap on mobile.
 - Database-unavailable state: visible red error alert; sign-in and account
   creation submit buttons are disabled. The gate does not assign a local or
@@ -579,9 +593,24 @@ that dashboard entry point. Desktop screenshots were checked in Chromium.
 
 ### Color contrast note
 
-The current blue primary action uses `#2563EB` with white text. Recheck
-contrast if the palette or button colors change; no full WCAG audit has been
-performed.
+The active left-panel headline uses `#0F172A` on pale sky-blue, logo bars use
+`#FFFFFF` on `#0EA5E9` → `#2563EB`, active submit buttons use `#FFFFFF` on
+`#2563EB`, and disabled submit buttons use `#475569` on `#CBD5E1`.
+
+### Floating interactive shell
+
+- Top command bar (`.st-key-floating-topbar`): frosted white glass card with
+  search input and profile badge (no dropdown chevron).
+- Hero banner: layered radial sky-blue glow, floating orb aura, and pulsing
+  cyan status dot beside the IST timestamp pill.
+- Index quote cards: elevated floating cards with 3 px top accent strips
+  (`#16A34A` positive, `#DC2626` negative, `#0284C7` neutral) and hover lift.
+- Floating quick-action dock (`.st-key-floating-dock`): sticky frosted-glass
+  pill centered above page content with Material icons (`Home`, `Portfolio`,
+  `Virtual`, `Markets`, `Watch`), adapting to full width on mobile (`<= 700 px`).
+- Metric cards, expanders, tabs, and dataframes inherit soft sky-blue floating
+  elevation and hover transitions. All animations and transitions respect
+  `prefers-reduced-motion: reduce`.
 
 ### Historical centered login (inactive)
 

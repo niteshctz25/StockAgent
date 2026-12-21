@@ -266,6 +266,46 @@ class DatabasePersistenceTests(unittest.TestCase):
         self.assertEqual(insert[1][8], 125)
         self.assertEqual(insert[1][0], self.user_id)
 
+    def test_update_user_profile_validates_and_scopes_by_user(self):
+        with patch.object(database, "connect") as connect:
+            with self.assertRaisesRegex(ValueError, "risk profile"):
+                database.update_user_profile(self.user_id, "Investor", "INVALID")
+            with self.assertRaisesRegex(ValueError, "full name"):
+                database.update_user_profile(self.user_id, "   ", "MODERATE")
+        connect.assert_not_called()
+
+        class _ProfileConnection(_Connection):
+            def execute(self, query, params=()):
+                self.calls.append((query, params))
+                return _Result(("qa", "Updated Investor", "AGGRESSIVE"))
+
+        connection = _ProfileConnection()
+        with patch.object(database, "connect", return_value=connection):
+            result = database.update_user_profile(
+                self.user_id, "  Updated Investor  ", "aggressive"
+            )
+
+        self.assertEqual(result["full_name"], "Updated Investor")
+        self.assertEqual(result["risk_profile"], "AGGRESSIVE")
+        update_call = connection.calls[0]
+        self.assertIn("WHERE user_id = %s::uuid", update_call[0])
+        self.assertEqual(update_call[1], ("Updated Investor", "AGGRESSIVE", self.user_id))
+
+    def test_virtual_trades_lock_position_rows(self):
+        buy_conn = _Connection()
+        sell_conn = _Connection()
+        with patch.object(database, "connect", return_value=buy_conn):
+            database.virtual_buy(
+                self.user_id, "RELIANCE", "Reliance", "NSE", date(2026, 1, 2), 1, 100
+            )
+        with patch.object(database, "connect", return_value=sell_conn):
+            database.virtual_sell(
+                self.user_id, "RELIANCE", "NSE", date(2026, 1, 3), 1, 110
+            )
+
+        self.assertTrue(any("FOR UPDATE" in call[0] for call in buy_conn.calls))
+        self.assertTrue(any("FOR UPDATE" in call[0] for call in sell_conn.calls))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -19,38 +19,26 @@ architecture, security, QA, or known gaps change. Update the design sections
 when the UI/design changes, and keep this index current when the backup contents
 change.
 
-Latest handoff: local Python compilation passed. Focused QA passed:
-`python -m unittest tests.qa_market_check tests.qa_dashboard_check tests.qa_database_check tests.qa_portfolio_check`
-(30 tests). The test scripts are grouped under `../tests/`; Streamlit entry
-files and shared backend modules remain at the repository root. The local agent
-API rendered the fail-closed login
-without uncaught app exceptions. No live PostgreSQL
-import, Gemini request, or scheduled workflow was run; the supplied workbooks
-were parsed locally only. The local
-psycopg driver is blocked by Windows Application Control/libpq. See
-`DESIGN_AND_IMPLEMENTATION.md` for exact QA commands, privacy scope, known
-limits, CPU-throttle mitigation, current sky-blue design, and next steps. The
-UI has no 60-second timer, and market scans are explicit and capped at 200
-symbols.
-
-The latest CPU-throttle mitigation and synchronized QA handoff were pushed to
-`main` in commit `fab8d29`. Previous commits contain the PostgreSQL and
-portfolio-import implementation.
-The dashboard module extraction and grouped QA scripts were pushed to `main` in
-commit `0ede656` after 30 regression tests, Python compilation, TOML parsing,
-and `git diff --check` passed.
-Scheduled refresh runs on 2026-12-15 through 2026-12-18 failed because the
-GitHub Actions `DATABASE_URL` secret and `STOCKAGENT_USERNAME` variable were
-empty. The workflow now preflights these settings and uses Node.js 24 action
-versions; configure the values privately and manually dispatch to verify.
-The user-provided live URL previously displayed “Your app is waking up!”; owner
-Cloud logs identified Python 3.14.11 and a PyArrow 16.1 source-build failure.
-`requirements.txt` now uses pandas 2.3.3, PyArrow 23.0.1, and curl-cffi 0.14.0;
-Portfolio import and analysis code is published on `main` at `dd40e67`; live
-Groww API sync has been removed and the app accepts per-user statement uploads
-only. Streamlit Cloud deployment and scheduled workflow execution are not yet
-verified; the workflow needs private GitHub Actions secrets and the account
-variable before it can run successfully.
+Latest handoff (2026-12-21): live site URL
+`https://stockagent-commandcentre.streamlit.app/` added to `../README.md` and
+GitHub repository metadata. Fixed the Market Intelligence MFAPI crash (search +
+NAV history + 1M/3M/6M/1Y returns), login headline contrast & disabled button
+state, Settings profile persistence (`database.update_user_profile`), Watchlist
+add/update/remove controls + batched quotes + IST timestamps, virtual portfolio
+batched quotes/reruns/row locks, cached startup schema initialization,
+single-pass Groww parsing, and cross-platform `tests/qa_browser_check.py`.
+Added an interactive floating UI (glass top bar, ambient pulsing hero, floating
+quote cards with accent strips, sticky Material-icon quick-action dock,
+equal-height KPI cards, Dashboard quick actions, and reduced-motion support).
+Removed stray duplicate `../_.gitignore`. Focused QA passed:
+`.venv/bin/python -m unittest tests.qa_market_check tests.qa_dashboard_check tests.qa_database_check tests.qa_portfolio_check`
+(38 tests), Python compilation, TOML parsing, `git diff --check`, and browser
+inspection of login (`8503`) and synthetic authenticated shell (`8504`).
+No live PostgreSQL import, Gemini request, or scheduled workflow was run in this
+session; GitHub Actions scheduled refresh still requires private `DATABASE_URL`
+secret and `STOCKAGENT_USERNAME` variable configured by the owner. See
+`DESIGN_AND_IMPLEMENTATION.md` and `../IMPLEMENTATION_STATUS.md` for full
+details and remaining hosted verification steps.
 
 ## Current root sources
 

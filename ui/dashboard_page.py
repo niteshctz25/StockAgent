@@ -82,7 +82,7 @@ def render_dashboard(stockagent_db) -> None:
             "Active virtual positions", active_positions, border=True
         )
         virtual_columns[2].metric(
-            "Execution mode", "Paper trading only", border=True
+            "Execution mode", "Paper only", border=True
         )
     else:
         st.info("Virtual portfolio data is unavailable until PostgreSQL is configured.")
@@ -90,3 +90,18 @@ def render_dashboard(stockagent_db) -> None:
         "Real Groww holdings and virtual paper-trading positions are stored and "
         "reported separately. Virtual trades never submit brokerage orders."
     )
+
+    st.subheader("Quick actions", divider="blue")
+    action_cols = st.columns(3)
+    with action_cols[0]:
+        if st.button("💼  Import or refresh Groww statements", key="dash_qa_portfolio", width="stretch"):
+            st.session_state["active_nav"] = "My Portfolio"
+            st.rerun()
+    with action_cols[1]:
+        if st.button("🧪  Open Virtual Portfolio", key="dash_qa_virtual", width="stretch"):
+            st.session_state["active_nav"] = "Virtual Portfolio"
+            st.rerun()
+    with action_cols[2]:
+        if st.button("✨  Explore Market Intelligence", key="dash_qa_markets", width="stretch"):
+            st.session_state["active_nav"] = "Market Intelligence"
+            st.rerun()
