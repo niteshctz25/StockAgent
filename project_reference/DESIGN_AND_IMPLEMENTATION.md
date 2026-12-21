@@ -224,6 +224,11 @@ Preserve these architectural constraints:
   public-indicator notes), Top 10 Direct Growth mutual funds (18/18 live MFAPI
   match), live NSE sector index trends (`sector_index_performance()`), and
   Virtual Portfolio auto-analyze & buy at live NSE/BSE price (paper-only).
+- Updated `.github/workflows/portfolio-refresh.yml` (2026-12-21) to accept
+  `STOCKAGENT_USERNAME` from either `vars.STOCKAGENT_USERNAME` or
+  `secrets.STOCKAGENT_USERNAME` after GitHub API inspection showed
+  `STOCKAGENT_USERNAME` saved in Secrets and `DATABASE_URL` still absent from
+  repository Actions secrets.
 - QA on 2026-12-21:
   `.venv/bin/python -m unittest tests.qa_market_check tests.qa_dashboard_check tests.qa_database_check tests.qa_portfolio_check`
   passed all 47 tests; `py_compile`, `.streamlit/config.toml` TOML parse, and
