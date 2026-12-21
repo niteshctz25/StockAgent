@@ -462,15 +462,22 @@ the Market Intelligence page.
 ## 18. Market Intelligence route
 
 - Title: “Market insights and trends”.
-- Three expandable sections:
-  - NSE stock and ETF screener
-  - Mutual fund performance
-  - Sector and market trends
+- Four expandable sections:
+  - Top 10 AI-ranked stocks & mutual funds (expanded by default; tabs for Top 10
+    Stocks and Top 10 Mutual Funds with explicit scan buttons, tables, floating
+    pick cards, targets, stop-loss/review levels, upside %, hold periods,
+    confidence %, and rationale; optional Gemini rationale enrichment when
+    `GEMINI_API_KEY` is set)
+  - NSE stock and ETF screener (enhanced with confidence %, target, stop-loss,
+    upside %, hold days, signal, and rationale)
+  - Mutual fund performance (MFAPI search & NAV history)
+  - Sector and market trends (collapsed by default; explicit button loads 10
+    live NSE sector indices from Yahoo Finance with 1D/1M/3M %, trend badge,
+    and 1M bar chart)
 - NSE screener scan size is 50, 100, or 200 symbols (default: 50); the
   separate results limit controls only how many ranked rows are displayed.
-- A scan runs only after the user clicks its button; its result is retained in
+- All scans run only after the user clicks their button; results are retained in
   session state rather than recomputed on every app rerun.
-- Sectors section is currently a placeholder.
 - Mutual-fund section searches the real MFAPI scheme catalogue (`code`, `name`)
   and displays up to 50 matching schemes. Selecting a fund and clicking "Show
   NAV history" displays latest NAV, as-of date, computed 1M/3M/6M/1Y returns

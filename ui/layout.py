@@ -465,6 +465,7 @@ def render_shell() -> str:
                 "screener_scan_details",
                 "portfolio_refresh_notice",
                 "virtual_trade_notice",
+                "virtual_last_auto_analysis",
                 "virtual_transactions",
             ):
                 st.session_state.pop(session_key, None)

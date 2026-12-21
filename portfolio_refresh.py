@@ -38,23 +38,42 @@ def _normalized_fund_name(name: str) -> str:
     return re.sub(r"[^a-z0-9]", "", str(name).lower())
 
 
+def _fund_plan_tags(name: str) -> tuple[str | None, str | None]:
+    text = str(name or "").lower()
+    plan = "DIRECT" if re.search(r"\bdirect\b", text) else "REGULAR" if re.search(r"\bregular\b", text) else None
+    option = (
+        "IDCW" if re.search(r"\b(idcw|dividend|div|payout|reinvestment)\b", text)
+        else "BONUS" if re.search(r"\bbonus\b", text)
+        else "GROWTH" if re.search(r"\bgrowth\b", text)
+        else None
+    )
+    return plan, option
+
+
 def _resolve_fund_code(name: str, schemes: pd.DataFrame) -> str | None:
     wanted = _normalized_fund_name(name)
     if not wanted or schemes.empty:
         return None
+    wanted_plan, wanted_option = _fund_plan_tags(name)
     names = schemes["name"].fillna("").astype(str)
     exact = schemes.loc[names.map(_normalized_fund_name).eq(wanted), "code"]
     if len(exact):
         return str(exact.iloc[0])
 
-    scored = [
-        (SequenceMatcher(None, wanted, _normalized_fund_name(candidate)).ratio(), index)
-        for index, candidate in names.items()
-    ]
+    scored = []
+    for index, candidate in names.items():
+        cand_plan, cand_option = _fund_plan_tags(candidate)
+        if wanted_plan and cand_plan and wanted_plan != cand_plan:
+            continue
+        if wanted_option and cand_option and wanted_option != cand_option:
+            continue
+        scored.append(
+            (SequenceMatcher(None, wanted, _normalized_fund_name(candidate)).ratio(), index)
+        )
     scored.sort(reverse=True)
-    if not scored or scored[0][0] < 0.92:
+    if not scored or scored[0][0] < 0.94:
         return None
-    if len(scored) > 1 and scored[0][0] - scored[1][0] < 0.025:
+    if len(scored) > 1 and scored[0][0] - scored[1][0] < 0.03:
         return None
     return str(schemes.loc[scored[0][1], "code"])
 
@@ -191,6 +210,12 @@ def _gemini_recommendations(
     return parsed
 
 
+def _company_name_key(value: Any) -> str:
+    text = re.sub(r"[^a-z0-9\s]", " ", str(value or "").lower())
+    tokens = [token for token in text.split() if token not in {"limited", "ltd", "pvt", "private"}]
+    return "".join(tokens)
+
+
 def _map_imported_stock_symbols(
     holdings: list[dict[str, Any]], master: pd.DataFrame
 ) -> list[dict[str, Any]]:
@@ -204,30 +229,47 @@ def _map_imported_stock_symbols(
         for row in master.itertuples(index=False)
         if row.isin and row.symbol
     }
+    symbol_to_name_key = {
+        row.symbol.upper(): _company_name_key(row.name)
+        for row in master.itertuples(index=False)
+        if row.symbol and row.name
+    }
     name_map = {
         re.sub(r"[^a-z0-9]", "", row.name.lower()): row.symbol.upper()
         for row in master.itertuples(index=False)
         if row.name and row.symbol
     }
+    short_name_counts: dict[str, int] = {}
+    short_name_candidates: dict[str, str] = {}
+    for row in master.itertuples(index=False):
+        key = _company_name_key(row.name)
+        sym = str(row.symbol or "").upper()
+        if key and sym:
+            short_name_counts[key] = short_name_counts.get(key, 0) + 1
+            short_name_candidates[key] = sym
+    short_name_map = {k: v for k, v in short_name_candidates.items() if short_name_counts[k] == 1}
     symbols = set(master["symbol"].astype(str).str.upper())
+
     mapped = []
     for item in holdings:
         holding = dict(item)
-        symbol = str(holding.get("symbol") or "").upper()
-        if symbol not in symbols:
-            isin = str(holding.get("isin") or "").upper()
-            symbol = isin_map.get(isin, "")
-        if not symbol:
-            key = re.sub(r"[^a-z0-9]", "", str(holding.get("name", "")).lower())
-            symbol = name_map.get(key, "")
-        if not symbol:
-            name = str(holding.get("name", "")).upper()
-            possible = [
-                candidate for candidate in symbols
-                if re.search(rf"(?<![A-Z0-9]){re.escape(candidate)}(?![A-Z0-9])", name)
-            ]
-            if len(possible) == 1:
-                symbol = possible[0]
+        isin = str(holding.get("isin") or "").strip().upper()
+        holding_name = str(holding.get("name") or "")
+        holding_name_key = _company_name_key(holding_name)
+        existing_symbol = str(holding.get("symbol") or "").strip().upper()
+
+        # Always prefer authoritative ISIN first so previously mis-mapped symbols
+        # (e.g. "Reliance Power" -> "RELIANCE" or "Indian Oil" -> "OIL") self-heal.
+        symbol = isin_map.get(isin, "") if isin else ""
+        if not symbol and holding_name:
+            norm_key = re.sub(r"[^a-z0-9]", "", holding_name.lower())
+            symbol = name_map.get(norm_key, "") or short_name_map.get(holding_name_key, "")
+        if not symbol and existing_symbol in symbols:
+            master_name_key = symbol_to_name_key.get(existing_symbol, "")
+            # Only keep an existing non-ISIN-matched symbol if its company name matches
+            # (or if the holding has no name to verify against).
+            if not holding_name_key or not master_name_key or master_name_key == holding_name_key:
+                symbol = existing_symbol
         holding["symbol"] = symbol or None
         mapped.append(holding)
     return mapped
@@ -493,3 +535,70 @@ def refresh_user_portfolio(user_id: str, run_type: str) -> dict[str, Any]:
         raise RuntimeError(
             "Portfolio refresh failed. Check the latest refresh status and service availability."
         ) from exc
+
+
+def enrich_top_picks_with_gemini(
+    picks: list[dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    """Optionally enrich public Top 10 stock picks with Gemini rationale notes (no user holdings)."""
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key or not picks:
+        return {}
+    allowed_fields = (
+        "symbol", "price", "target_price", "stop_loss", "expected_upside_pct",
+        "risk_reward", "hold_days", "confidence_pct", "return_1m_pct",
+        "return_3m_pct", "return_6m_pct", "return_1y_pct", "rsi",
+        "volatility_pct", "volume_ratio", "bollinger_width", "ma20", "ma50", "ma200",
+    )
+    sanitized = [
+        {k: item.get(k) for k in allowed_fields if k in item}
+        for item in picks[:10]
+    ]
+    expected_symbols = {str(item["symbol"]).upper() for item in sanitized if item.get("symbol")}
+    prompt = {
+        "task": (
+            "Review these top 10 NSE stocks using ONLY the supplied public technical indicators. "
+            "For each exact symbol, return a concise 1-2 sentence rationale explaining why to "
+            "consider or watch it and key risk. Do not promise guaranteed returns."
+        ),
+        "output_schema": {
+            "picks": [
+                {
+                    "symbol": "exact input symbol",
+                    "why_choose": "concise rationale grounded in indicators",
+                }
+            ]
+        },
+        "stocks": sanitized,
+    }
+    try:
+        response = requests.post(
+            _GEMINI_ENDPOINT,
+            headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
+            json={
+                "contents": [{"parts": [{"text": json.dumps(prompt, separators=(",", ":"))}]}],
+                "generationConfig": {
+                    "temperature": 0.2,
+                    "responseMimeType": "application/json",
+                    "maxOutputTokens": 4096,
+                },
+            },
+            timeout=45,
+        )
+        if not response.ok:
+            return {}
+        text = response.json()["candidates"][0]["content"]["parts"][0]["text"]
+        parsed = json.loads(text)
+        items = parsed.get("picks", []) if isinstance(parsed, dict) else []
+        enriched: dict[str, dict[str, Any]] = {}
+        for entry in items:
+            if not isinstance(entry, dict):
+                continue
+            sym = str(entry.get("symbol", "")).strip().upper()
+            note = str(entry.get("why_choose", "")).strip()[:500]
+            if sym in expected_symbols and note:
+                enriched[sym] = {"why_choose": note}
+        return enriched
+    except Exception:
+        logging.warning("Optional Gemini enrichment for Top 10 stocks was unavailable.")
+        return {}

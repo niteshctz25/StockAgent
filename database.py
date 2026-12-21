@@ -481,6 +481,7 @@ def save_user_portfolio_import(
                 uploaded_at = now(),
                 refreshed_at = NULL
             WHERE portfolio_imports.source_hash IS DISTINCT FROM EXCLUDED.source_hash
+               OR portfolio_imports.refreshed_at IS NOT NULL
             RETURNING source_hash
             """,
             (user_id, asset_type, json.dumps(clean_items, separators=(",", ":"), allow_nan=False),

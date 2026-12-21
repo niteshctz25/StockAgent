@@ -11,6 +11,44 @@ This file is the project handoff record. Update it after every implementation se
 The newest dated section is authoritative; older dated sections preserve the
 project state at the time and may be superseded by later implementation.
 
+## 2026-12-21 Portfolio valuation fix, Top 10 AI screener, live sectors, and auto paper buy
+
+### Completed
+
+- **P&L / valuation corruption fix:** Diagnosed user screenshot showing `Invested ₹582,427`, `Saved portfolio value ₹1,695,518`, and `Unrealized P&L +₹1,113,091 (+191.11%)` across 11 holdings despite the user holding a net loss.
+  - Removed the dangerous single-word `possible_symbols` fallback in `portfolio_data.py` and `portfolio_refresh.py`, which mapped holdings like `"Reliance Power Ltd"` → `"RELIANCE"`, `"Indian Oil Corporation Ltd"` → `"OIL"`, `"Adani Total Gas"` → `"TOTAL"`, `"Mirae Asset Global"` → `"GLOBAL"`, and `"Groww Nifty 50 ETF"` → `"GROWW"`.
+  - Updated both modules to prefer authoritative **ISIN** first, then exact normalized company name (stripping trailing `Limited`/`Ltd`/`Pvt`/`Private` only when unique).
+  - Updated `_map_imported_stock_symbols` in `portfolio_refresh.py` to self-heal previously corrupted saved symbols in PostgreSQL by re-checking ISIN first and rejecting existing symbols whose NSE company name does not match the holding name.
+  - Tightened `_resolve_fund_code` in `portfolio_refresh.py` to require matching `DIRECT`/`REGULAR` and `GROWTH`/`IDCW`/`BONUS` tags and higher similarity (`>= 0.94`, margin `>= 0.03`).
+  - Updated `portfolio_data.py` to skip summary/total rows (`total`, `grandtotal`, `subtotal`, `portfoliototal`, `nettotal`, `summary`) in both stock and mutual-fund parsers.
+  - Updated `save_user_portfolio_import` in `database.py` so re-uploading the exact same Groww statement resets saved holdings back to the statement whenever `refreshed_at IS NOT NULL`.
+  - Updated `ui/portfolio.py` messaging to clarify that re-uploading the original statement resets refreshed values back to the Groww export.
+- **Top 10 AI-ranked stocks & Top 10 Direct Growth mutual funds (`market_data.py`, `portfolio_refresh.py`, `ui/market_intelligence.py`):**
+  - Added `enrich_stock_recommendations()` evaluating 12 technical/market factors (MA20/50/200, golden cross, RSI, MACD, 1M/3M/6M/1Y returns, Bollinger squeeze, volatility, volume ratio) to compute `confidence_pct`, factor-scaled `target_price` & `expected_upside_pct`, ATR-based `stop_loss`, `risk_reward`, `hold_days`, `signal`, and human-readable `why_choose` rationale.
+  - Added explicit **"🏆 Top 10 AI-ranked stocks & mutual funds"** section at the top of Market Intelligence: scans 60 liquid NSE large/mid-cap stocks on button click (optionally enriching rationale notes via `enrich_top_picks_with_gemini()` using ONLY public indicators when `GEMINI_API_KEY` is configured), renders table + floating pick cards, and adds one-click Watchlist saving.
+  - Added `CURATED_MUTUAL_FUND_TARGETS`, `match_direct_growth_scheme()`, and `rank_top_mutual_funds()` covering 18 curated Indian Direct Plan Growth schemes (verified 18/18 against live MFAPI). Computes real 1M/6M/1Y/3Y CAGR, volatility, 1Y max drawdown, conservative 1Y target NAV, review stop level, hold period, confidence %, and rationale.
+  - Enhanced the existing NSE stock & ETF screener table with confidence %, target, stop-loss, upside %, hold days, signal, and rationale.
+- **Live NSE Sector & Market Trends (`market_data.py`, `ui/data.py`, `ui/market_intelligence.py`):**
+  - Replaced the `"Sector analysis features coming soon!"` placeholder with `sector_index_performance()` fetching 10 NSE sector indices from Yahoo Finance (1D/1M/3M %, Bullish/Neutral/Bearish trend, and 1M bar chart on explicit click, cached 15 minutes).
+- **Auto-analyze & buy at live price for Virtual Portfolio (`ui/data.py`, `ui/virtual_portfolio.py`):**
+  - Added exchange-aware `live_price_for_exchange(symbol, exchange)` (`.NS` for NSE, `.BO` for BSE, `5d/5m` with `5d/1d` fallback).
+  - Added **"⚡ Auto-analyze & buy at live market price"** form at the top of Virtual Portfolio → Buy: user enters symbol, exchange, and number of shares; app fetches live price, runs multi-factor analysis, records the **paper-only** buy automatically (fails closed if live price is unavailable), and displays a floating summary card with executed price, target, stop-loss, hold period, and rationale. Moved the custom-price/date form into an expander right below.
+  - Cleared `virtual_last_auto_analysis` on login (`ui/auth.py`) and sign-out (`ui/layout.py`).
+
+### QA
+
+- `.venv/bin/python -m unittest tests.qa_market_check tests.qa_dashboard_check tests.qa_database_check tests.qa_portfolio_check` — passed, 47 tests (including false word-match rejection, symbol self-healing, MF total-row skipping, MF plan/option enforcement, re-import recovery SQL, multi-factor upside scaling, Direct Growth MF matching, Top 10 MF ranking, live sector table, and Virtual Portfolio auto-buy AppTest).
+- `.venv/bin/python -m py_compile app.py dashboard.py database.py market_data.py portfolio_data.py portfolio_refresh.py morning_refresh.py ui/__init__.py ui/constants.py ui/auth.py ui/data.py ui/layout.py ui/dashboard_page.py ui/portfolio.py ui/market_intelligence.py ui/virtual_portfolio.py tests/qa_browser_check.py tests/qa_dashboard_check.py tests/qa_database_check.py tests/qa_market_check.py tests/qa_portfolio_check.py` — passed.
+- `git --no-pager diff --check` — passed.
+- Live MFAPI probe: `Matched 18/18 curated Direct Growth funds`.
+- Real NSE `EQUITY_L.csv` collision probe verified the exact removed false matches (`Reliance Power Ltd` → `RELIANCE`, `Indian Oil Corporation Ltd` → `OIL`, `Adani Total Gas` → `TOTAL`, `Groww Nifty 50 ETF` → `GROWW`, `Mirae Asset Global` → `GLOBAL`).
+- Live PostgreSQL holdings could not be inspected directly from this environment.
+
+### Unresolved and first next step
+
+- First next step: after Streamlit Cloud redeploys, re-upload the original Groww statement(s) in **My Portfolio** (or run **Refresh prices and run AI analysis**) so corrupted saved prices are overwritten, then verify `Invested`, `Current value`, and `Unrealized P&L` against Groww. If any individual holding still mismatches, check its `Symbol`, `Current price / NAV`, `Invested`, and `Current value` row in **My Portfolio → All holdings**.
+- Test the live **Scan Top 10 Stocks**, **Scan Top 10 Mutual Funds**, **Load live sector trends**, and **Auto-analyze & buy (paper)** flows on the redeployed Streamlit Cloud URL.
+
 ## 2026-12-21 Site fixes, floating UI, and GitHub live link
 
 ### Completed

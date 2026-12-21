@@ -229,6 +229,7 @@ class DatabasePersistenceTests(unittest.TestCase):
             call for call in connection.calls if "INSERT INTO portfolio_imports" in call[0]
         )
         self.assertIn("ON CONFLICT (user_id, asset_type)", insert[0])
+        self.assertIn("portfolio_imports.refreshed_at IS NOT NULL", insert[0])
         self.assertEqual(insert[1][0:2], (self.user_id, "STOCK"))
 
     def test_ai_report_persists_one_year_target_in_user_scope(self):

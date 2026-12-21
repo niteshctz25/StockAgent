@@ -12,9 +12,17 @@
   minutes, and may be delayed; unavailable quotes are labeled instead of replaced
   with sample values.
 - The sidebar contains Dashboard, My Portfolio, Virtual Portfolio, Market
-  Intelligence, Watchlist, and Settings. Stock/ETF research and mutual-fund
-  scheme search/NAV history are grouped under Market Intelligence. Saved holdings
+  Intelligence, Watchlist, and Settings. Market Intelligence provides **Top 10
+  AI-ranked stocks** (12-factor scan with targets, stop-loss, hold days, upside %,
+  confidence %, rationale, and optional Gemini notes), **Top 10 Direct Growth
+  mutual funds** (live MFAPI NAV history ranking), the bounded NSE stock/ETF
+  screener, MFAPI scheme search, and **live NSE sector trends**. Saved holdings
   have All holdings, Stocks, ETFs, and Mutual funds tabs.
+- Virtual Portfolio includes **Auto-analyze & buy at live market price** (paper
+  trading only — enter symbol, exchange, and share count; StockAgent fetches the
+  latest NSE/BSE price, runs multi-factor analysis, and records the simulated buy
+  automatically without calling any brokerage API). Manual custom-price/date
+  entry remains available in an expander.
 - Dashboard portfolio totals come from the signed-in user's saved Groww
   statements, with quick-action buttons routing to My Portfolio, Virtual
   Portfolio, and Market Intelligence. Virtual paper-trading totals remain

@@ -30,9 +30,17 @@ single-pass Groww parsing, and cross-platform `tests/qa_browser_check.py`.
 Added an interactive floating UI (glass top bar, ambient pulsing hero, floating
 quote cards with accent strips, sticky Material-icon quick-action dock,
 equal-height KPI cards, Dashboard quick actions, and reduced-motion support).
-Removed stray duplicate `../_.gitignore`. Focused QA passed:
+Removed stray duplicate `../_.gitignore`. Fixed portfolio P&L corruption by
+removing single-word symbol guessing (e.g. `"Reliance Power Ltd"` → `RELIANCE`,
+`"Indian Oil Corporation Ltd"` → `OIL`), making ISIN authoritative and
+self-healing on refresh, tightening MFAPI plan/option matching, skipping
+mutual-fund summary rows, and allowing re-upload recovery when
+`refreshed_at IS NOT NULL`. Added Top 10 multi-factor/AI stocks (with target,
+stop-loss, upside %, hold days, confidence %, rationale), Top 10 Direct Growth
+mutual funds (18/18 live MFAPI match), live NSE sector trends, and Virtual
+Portfolio auto-analyze & buy at live price (paper-only). Focused QA passed:
 `.venv/bin/python -m unittest tests.qa_market_check tests.qa_dashboard_check tests.qa_database_check tests.qa_portfolio_check`
-(38 tests), Python compilation, TOML parsing, `git diff --check`, and browser
+(47 tests), Python compilation, TOML parsing, `git diff --check`, and browser
 inspection of login (`8503`) and synthetic authenticated shell (`8504`).
 No live PostgreSQL import, Gemini request, or scheduled workflow was run in this
 session; GitHub Actions scheduled refresh still requires private `DATABASE_URL`

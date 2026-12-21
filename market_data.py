@@ -381,3 +381,371 @@ def benchmark_metrics() -> dict[str, float | str]:
         "volatility_pct": float(returns.tail(63).std() * np.sqrt(252) * 100),
         "date": str(close.index[-1].date()),
     }
+
+
+CURATED_TOP_STOCK_UNIVERSE = (
+    "RELIANCE", "TCS", "HDFCBANK", "INFY", "ICICIBANK", "SBIN", "BHARTIARTL",
+    "ITC", "LT", "KOTAKBANK", "AXISBANK", "HINDUNILVR", "BAJFINANCE", "MARUTI",
+    "M&M", "SUNPHARMA", "TITAN", "NTPC", "POWERGRID", "ULTRACEMCO", "ASIANPAINT",
+    "HCLTECH", "WIPRO", "TECHM", "ADANIPORTS", "TATACONSUM", "TATASTEEL",
+    "JSWSTEEL", "COALINDIA", "ONGC", "BPCL", "IOC", "GRASIM", "EICHERMOT",
+    "HEROMOTOCO", "BAJAJ-AUTO", "CIPLA", "DRREDDY", "DIVISLAB", "APOLLOHOSP",
+    "BRITANNIA", "NESTLEIND", "SBILIFE", "HDFCLIFE", "BAJAJFINSV", "TRENT",
+    "BEL", "HAL", "SIEMENS", "ABB", "DLF", "CHOLAFIN", "BANKBARODA", "PNB",
+    "CANBK", "INDIGO", "PFC", "RECLTD", "NHPC", "IRCTC",
+)
+
+_SECTOR_INDICES = {
+    "NIFTY Bank": "^NSEBANK",
+    "NIFTY IT": "^CNXIT",
+    "NIFTY Auto": "^CNXAUTO",
+    "NIFTY Pharma": "^CNXPHARMA",
+    "NIFTY FMCG": "^CNXFMCG",
+    "NIFTY Metal": "^CNXMETAL",
+    "NIFTY Energy": "^CNXENERGY",
+    "NIFTY Realty": "^CNXREALTY",
+    "NIFTY Infra": "^CNXINFRA",
+    "NIFTY PSU Bank": "^CNXPSUBANK",
+}
+
+CURATED_MUTUAL_FUND_TARGETS = (
+    ("Parag Parikh Flexi Cap Fund", "Flexi Cap"),
+    ("HDFC Flexi Cap Fund", "Flexi Cap"),
+    ("Quant Flexi Cap Fund", "Flexi Cap"),
+    ("HDFC Mid Cap Fund", "Mid Cap"),
+    ("Motilal Oswal Large and Midcap Fund", "Large & Mid Cap"),
+    ("Nippon India Small Cap Fund", "Small Cap"),
+    ("Quant Small Cap Fund", "Small Cap"),
+    ("SBI Small Cap Fund", "Small Cap"),
+    ("UTI Nifty 50 Index Fund", "Index"),
+    ("ICICI Prudential Large Cap Fund", "Large Cap"),
+    ("Nippon India Large Cap Fund", "Large Cap"),
+    ("Mirae Asset Large & Midcap Fund", "Large & Mid Cap"),
+    ("Kotak Mid Cap Fund", "Mid Cap"),
+    ("SBI Contra Fund", "Contra"),
+    ("ICICI Prudential Nifty Next 50 Index Fund", "Index"),
+    ("HDFC Nifty 50 Index Fund", "Index"),
+    ("Axis Large Cap Fund", "Large Cap"),
+    ("DSP Midcap Fund", "Mid Cap"),
+)
+
+
+def enrich_stock_recommendations(frame: pd.DataFrame) -> pd.DataFrame:
+    """Compute explainable multi-factor targets, stop-loss, hold days, confidence, and rationale."""
+    if frame is None or frame.empty:
+        return pd.DataFrame()
+
+    enriched_rows: list[dict[str, Any]] = []
+    for record in frame.to_dict(orient="records"):
+        price = float(record.get("price") or 0.0)
+        if not np.isfinite(price) or price <= 0:
+            continue
+
+        ma20 = float(record.get("ma20") or price)
+        ma50 = float(record.get("ma50") or price)
+        ma200 = float(record.get("ma200") or price)
+        rsi = float(record.get("rsi") or 50.0)
+        macd = float(record.get("macd") or 0.0)
+        macd_signal = float(record.get("macd_signal") or 0.0)
+        volatility = float(record.get("volatility_pct") or 25.0)
+        squeeze = float(record.get("bollinger_width") or 0.15)
+        volume_ratio = float(record.get("volume_ratio") or 1.0)
+        ret_1m = float(record.get("return_1m_pct") if pd.notna(record.get("return_1m_pct")) else record.get("month_pct") or 0.0)
+        ret_3m = float(record.get("return_3m_pct") if pd.notna(record.get("return_3m_pct")) else ret_1m)
+        ret_6m = float(record.get("return_6m_pct") if pd.notna(record.get("return_6m_pct")) else record.get("six_month_pct") or 0.0)
+        ret_1y_raw = record.get("return_1y_pct")
+        ret_1y = float(ret_1y_raw) if pd.notna(ret_1y_raw) else None
+        atr = float(record.get("atr") or (price * 0.02))
+        base_score = float(record.get("score") or 0.0)
+
+        # Evaluate 12 transparent factors (0..100 confidence)
+        points = 0.0
+        reasons: list[str] = []
+        if price > ma20:
+            points += 9
+        if price > ma50:
+            points += 10
+        if price > ma200:
+            points += 12
+        if price > ma20 and price > ma50 and price > ma200:
+            reasons.append("Trading above MA20/50/200")
+        elif price > ma50 and price > ma200:
+            reasons.append("Above MA50 & MA200")
+        if ma50 > ma200:
+            points += 10
+            reasons.append("Golden trend (MA50 > MA200)")
+        if 45 <= rsi <= 68:
+            points += 10
+            reasons.append(f"Healthy RSI ({rsi:.0f})")
+        elif 40 <= rsi < 45:
+            points += 5
+        if macd > macd_signal:
+            points += 12
+            reasons.append("Bullish MACD crossover")
+        if ret_1m > 0:
+            points += 7
+            reasons.append(f"1M +{ret_1m:.1f}%")
+        if ret_3m > 0:
+            points += 6
+        if ret_6m > 0:
+            points += 8
+            reasons.append(f"6M +{ret_6m:.1f}%")
+        if ret_1y is not None and ret_1y > 10:
+            points += 6
+        if squeeze < 0.12:
+            points += 5
+            reasons.append("Tight Bollinger squeeze")
+        if volatility < 30:
+            points += 5
+        if volume_ratio >= 1.2:
+            points += 5
+            reasons.append(f"Volume {volume_ratio:.1f}x avg")
+
+        confidence_pct = float(max(10.0, min(95.0, round(points, 1))))
+
+        # Factor-scaled upside: stronger multi-factor confirmation & lower volatility
+        # earn a wider, longer-horizon target estimate (clearly labeled informational).
+        atr_pct = atr / price if price else 0.02
+        if confidence_pct >= 78:
+            atr_mult = 3.2
+            min_upside_pct = 9.0
+            hold_days = "30–60 days" if squeeze < 0.12 or volume_ratio >= 1.2 else "60–90 days"
+            signal = "Strong setup"
+        elif confidence_pct >= 62:
+            atr_mult = 2.4
+            min_upside_pct = 6.0
+            hold_days = "45–90 days"
+            signal = "Consider"
+        elif confidence_pct >= 45:
+            atr_mult = 1.8
+            min_upside_pct = 4.0
+            hold_days = "60–120 days"
+            signal = "Watch"
+        else:
+            atr_mult = 1.4
+            min_upside_pct = 2.5
+            hold_days = "Wait / Avoid"
+            signal = "Avoid"
+
+        # Cap extreme volatility distortion while rewarding high-factor setups
+        expected_upside_pct = max(min_upside_pct, min(28.0, atr_pct * atr_mult * 100.0 + (confidence_pct - 40.0) * 0.12))
+        stop_loss_pct = max(2.5, min(10.0, atr_pct * 1.4 * 100.0))
+
+        target_price = price * (1.0 + expected_upside_pct / 100.0)
+        stop_loss = price * (1.0 - stop_loss_pct / 100.0)
+        risk_amount = max(price - stop_loss, 1e-6)
+        risk_reward = (target_price - price) / risk_amount
+
+        if not reasons:
+            reasons.append("Weak trend alignment; monitor for confirmation")
+
+        enriched_rows.append({
+            **record,
+            "score": base_score,
+            "confidence_pct": round(confidence_pct, 1),
+            "signal": signal,
+            "target_price": round(target_price, 2),
+            "stop_loss": round(stop_loss, 2),
+            "expected_upside_pct": round(expected_upside_pct, 2),
+            "risk_pct": round(stop_loss_pct, 2),
+            "risk_reward": round(risk_reward, 2),
+            "hold_days": hold_days,
+            "why_choose": "; ".join(reasons[:5]),
+        })
+
+    result = pd.DataFrame(enriched_rows)
+    if not result.empty:
+        result = result.sort_values(
+            ["confidence_pct", "score", "expected_upside_pct", "return_6m_pct"],
+            ascending=[False, False, False, False],
+        ).reset_index(drop=True)
+        result.insert(0, "rank", range(1, len(result) + 1))
+    return result
+
+
+def sector_index_performance() -> pd.DataFrame:
+    """Fetch live NSE sector index returns and trend status from Yahoo Finance."""
+    frame = yf.download(
+        list(_SECTOR_INDICES.values()),
+        period="6mo",
+        interval="1d",
+        group_by="ticker",
+        auto_adjust=True,
+        progress=False,
+        threads=False,
+    )
+    if not isinstance(frame, pd.DataFrame) or frame.empty:
+        return pd.DataFrame()
+    if not isinstance(frame.columns, pd.MultiIndex) and len(_SECTOR_INDICES) > 1:
+        return pd.DataFrame()
+
+    rows: list[dict[str, Any]] = []
+    for sector_name, ticker in _SECTOR_INDICES.items():
+        close = _index_close_series(frame, ticker)
+        if len(close) < 2:
+            continue
+        latest = float(close.iloc[-1])
+        ret_1d = float((latest / close.iloc[-2] - 1) * 100) if close.iloc[-2] else 0.0
+        ret_1m = float((latest / close.iloc[-22] - 1) * 100) if len(close) >= 22 and close.iloc[-22] else None
+        ret_3m = float((latest / close.iloc[-64] - 1) * 100) if len(close) >= 64 and close.iloc[-64] else None
+        ma20 = float(close.tail(20).mean())
+        ma50 = float(close.tail(50).mean()) if len(close) >= 50 else ma20
+        trend = (
+            "Bullish" if latest > ma20 and latest > ma50
+            else "Bearish" if latest < ma20 and latest < ma50
+            else "Neutral"
+        )
+        rows.append({
+            "Sector": sector_name,
+            "Level": round(latest, 2),
+            "1D %": round(ret_1d, 2),
+            "1M %": round(ret_1m, 2) if ret_1m is not None else None,
+            "3M %": round(ret_3m, 2) if ret_3m is not None else None,
+            "Trend": trend,
+            "As of": str(close.index[-1].date()),
+        })
+    result = pd.DataFrame(rows)
+    if not result.empty and "1M %" in result.columns:
+        result = result.sort_values("1M %", ascending=False, na_position="last").reset_index(drop=True)
+    return result
+
+
+def match_direct_growth_scheme(schemes: pd.DataFrame, target_name: str) -> tuple[str, str] | None:
+    """Resolve a curated fund name strictly to a Direct Plan Growth MFAPI scheme."""
+    if schemes is None or schemes.empty or not {"code", "name"}.issubset(schemes.columns):
+        return None
+    base_key = re.sub(r"[^a-z0-9]", "", target_name.lower().replace("fund", ""))
+    candidates: list[tuple[int, str, str]] = []
+    for row in schemes.itertuples(index=False):
+        name = str(getattr(row, "name", "")).strip()
+        code = str(getattr(row, "code", "")).strip()
+        lower = name.lower()
+        if not code or not name:
+            continue
+        if "direct" not in lower or "growth" not in lower:
+            continue
+        if any(bad in lower for bad in ("idcw", "dividend", "payout", "reinvestment", "bonus", "regular", "segregated")):
+            continue
+        cand_key = re.sub(r"[^a-z0-9]", "", lower.replace("directplan", "").replace("direct", "").replace("growthoption", "").replace("growth", "").replace("plan", "").replace("fund", ""))
+        if base_key in cand_key or cand_key == base_key:
+            # Prefer exact shortest canonical name
+            candidates.append((len(cand_key) - len(base_key), code, name))
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: (abs(item[0]), len(item[2])))
+    return candidates[0][1], candidates[0][2]
+
+
+def rank_top_mutual_funds(schemes: pd.DataFrame, nav_fetcher) -> pd.DataFrame:
+    """Score and rank curated Direct Growth mutual funds using real MFAPI NAV history."""
+    rows: list[dict[str, Any]] = []
+    seen_codes: set[str] = set()
+    for target_name, category in CURATED_MUTUAL_FUND_TARGETS:
+        matched = match_direct_growth_scheme(schemes, target_name)
+        if not matched:
+            continue
+        code, official_name = matched
+        if code in seen_codes:
+            continue
+        seen_codes.add(code)
+        try:
+            nav_data, _ = nav_fetcher(code)
+        except Exception:
+            continue
+        if nav_data is None or nav_data.empty or len(nav_data) < 60:
+            continue
+
+        nav_data = nav_data.sort_values("date")
+        latest_nav = float(nav_data["nav"].iloc[-1])
+        latest_date = nav_data["date"].iloc[-1]
+        if not np.isfinite(latest_nav) or latest_nav <= 0:
+            continue
+
+        def _ret(months: int) -> float | None:
+            cutoff = latest_date - pd.DateOffset(months=months)
+            earlier = nav_data[nav_data["date"] <= cutoff]
+            if earlier.empty:
+                return None
+            basis = float(earlier["nav"].iloc[-1])
+            return (latest_nav / basis - 1) * 100 if basis > 0 else None
+
+        ret_1m = _ret(1)
+        ret_3m = _ret(3)
+        ret_6m = _ret(6)
+        ret_1y = _ret(12)
+        ret_3y_abs = _ret(36)
+        cagr_3y = (
+            ((1 + ret_3y_abs / 100.0) ** (1 / 3) - 1) * 100
+            if ret_3y_abs is not None and ret_3y_abs > -100 else None
+        )
+
+        daily_ret = nav_data["nav"].pct_change().dropna().tail(252)
+        vol_pct = float(daily_ret.std() * np.sqrt(252) * 100) if not daily_ret.empty else 15.0
+        rolling_window = nav_data["nav"].tail(252)
+        drawdown = float(((rolling_window / rolling_window.cummax()) - 1).min() * 100) if not rolling_window.empty else 0.0
+
+        # Risk-adjusted multi-factor score (0..95)
+        score = 35.0
+        reasons: list[str] = []
+        if ret_1y is not None:
+            score += max(-15.0, min(20.0, ret_1y * 0.7))
+            reasons.append(f"1Y {ret_1y:+.1f}%")
+        if cagr_3y is not None:
+            score += max(-10.0, min(20.0, cagr_3y * 0.85))
+            reasons.append(f"3Y CAGR {cagr_3y:+.1f}%")
+        if ret_6m is not None and ret_6m > 0:
+            score += min(10.0, ret_6m * 0.45)
+        if vol_pct < 18:
+            score += 8
+            reasons.append(f"Controlled vol ({vol_pct:.1f}%)")
+        elif vol_pct > 25:
+            score -= 5
+        if drawdown > -12:
+            score += 5
+            reasons.append(f"1Y max DD {drawdown:.1f}%")
+        confidence_pct = round(max(15.0, min(95.0, score)), 1)
+
+        # Conservative blended annual projection capped for sanity
+        hist_annual = (
+            (cagr_3y * 0.6 + (ret_1y if ret_1y is not None else cagr_3y) * 0.4)
+            if cagr_3y is not None
+            else (ret_1y if ret_1y is not None else 10.0)
+        )
+        est_1y_pct = round(max(6.0, min(24.0, hist_annual * 0.75)), 2)
+        target_1y_nav = round(latest_nav * (1.0 + est_1y_pct / 100.0), 2)
+        review_nav = round(latest_nav * (1.0 - max(8.0, min(18.0, abs(drawdown) * 0.8)) / 100.0), 2)
+        hold_horizon = (
+            "5+ years (SIP)" if category in {"Small Cap", "Mid Cap"}
+            else "3–5 years (SIP)" if category in {"Flexi Cap", "Large & Mid Cap", "Contra"}
+            else "3+ years"
+        )
+
+        rows.append({
+            "Scheme": official_name,
+            "Code": code,
+            "Category": category,
+            "NAV (₹)": round(latest_nav, 2),
+            "Target 1Y (₹)": target_1y_nav,
+            "Review Stop (₹)": review_nav,
+            "Est. 1Y %": est_1y_pct,
+            "1M %": round(ret_1m, 2) if ret_1m is not None else None,
+            "6M %": round(ret_6m, 2) if ret_6m is not None else None,
+            "1Y %": round(ret_1y, 2) if ret_1y is not None else None,
+            "3Y CAGR %": round(cagr_3y, 2) if cagr_3y is not None else None,
+            "Vol %": round(vol_pct, 2),
+            "Max DD %": round(drawdown, 2),
+            "Hold period": hold_horizon,
+            "Confidence %": confidence_pct,
+            "Why choose": "; ".join(reasons) or "Direct Growth option; verify mandate & expense ratio",
+            "As of": f"{latest_date:%Y-%m-%d}",
+        })
+
+    result = pd.DataFrame(rows)
+    if not result.empty:
+        result = result.sort_values(
+            ["Confidence %", "3Y CAGR %", "1Y %"],
+            ascending=[False, False, False],
+            na_position="last",
+        ).head(10).reset_index(drop=True)
+        result.insert(0, "Rank", range(1, len(result) + 1))
+    return result

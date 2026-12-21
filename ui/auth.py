@@ -22,6 +22,7 @@ def _activate_user(stockagent_db, user_id: str) -> None:
     st.session_state.pop("screener_scan_details", None)
     st.session_state.pop("portfolio_refresh_notice", None)
     st.session_state.pop("virtual_trade_notice", None)
+    st.session_state.pop("virtual_last_auto_analysis", None)
     st.rerun()
 
 

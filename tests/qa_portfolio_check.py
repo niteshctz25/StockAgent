@@ -381,6 +381,67 @@ class PortfolioImportTests(unittest.TestCase):
         self.assertEqual(refreshed[0]["quote_status"], "stale")
         self.assertEqual(refreshed[0]["current_value"], 1100)
 
+    def test_stock_import_never_guesses_unrelated_symbol_from_name_words(self):
+        master = pd.DataFrame([
+            {"symbol": "RELIANCE", "name": "Reliance Industries Limited", "isin": "INE002A01018"},
+            {"symbol": "RPOWER", "name": "Reliance Power Limited", "isin": "INE614G01033"},
+            {"symbol": "OIL", "name": "Oil India Limited", "isin": "INE274J01014"},
+            {"symbol": "GROWW", "name": "Billionbrains Garage Ventures Limited", "isin": "INE000X01010"},
+        ])
+        workbook = _xlsx_bytes(
+            [
+                ["Stock Name", "ISIN", "Quantity", "Average buy price", "Closing price", "Closing value"],
+                ["Reliance Power Ltd", "INE614G01033", 100, 40, 30, 3000],
+                ["Indian Oil Corporation Ltd", "INE242A01010", 50, 150, 140, 7000],
+                ["Groww Nifty 50 ETF", "INF666M01010", 20, 250, 240, 4800],
+            ],
+            "Holdings",
+        )
+        parsed = parse_groww_export(workbook, "stocks.xlsx", master)
+        by_name = {h["name"]: h["symbol"] for h in parsed["holdings"]}
+        self.assertEqual(by_name["Reliance Power Ltd"], "RPOWER")
+        self.assertIsNone(by_name["Indian Oil Corporation Ltd"])
+        self.assertIsNone(by_name["Groww Nifty 50 ETF"])
+
+    def test_refresh_heals_previously_corrupted_symbols_using_isin_and_name(self):
+        master = pd.DataFrame([
+            {"symbol": "RELIANCE", "name": "Reliance Industries Limited", "isin": "INE002A01018"},
+            {"symbol": "RPOWER", "name": "Reliance Power Limited", "isin": "INE614G01033"},
+            {"symbol": "GROWW", "name": "Billionbrains Garage Ventures Limited", "isin": "INE000X01010"},
+        ])
+        corrupted = [
+            {"name": "Reliance Power Ltd", "symbol": "RELIANCE", "isin": "INE614G01033"},
+            {"name": "Groww Nifty 50 ETF", "symbol": "GROWW", "isin": "INF666M01010"},
+        ]
+        healed = portfolio_refresh._map_imported_stock_symbols(corrupted, master)
+        self.assertEqual(healed[0]["symbol"], "RPOWER")
+        self.assertIsNone(healed[1]["symbol"])
+
+    def test_mutual_fund_parser_skips_summary_rows(self):
+        workbook = _xlsx_bytes(
+            [
+                ["Scheme Name", "Units", "Invested Value", "Current Value"],
+                ["Example Equity Fund Direct Growth", 10, 1000, 900],
+                ["Total", 10, 1000, 900],
+                ["Grand Total", 10, 1000, 900],
+            ],
+            "Mutual Funds",
+        )
+        parsed = parse_groww_export(workbook, "funds.xlsx")
+        self.assertEqual(len(parsed["holdings"]), 1)
+        self.assertEqual(parsed["holdings"][0]["pnl"], -100)
+
+    def test_mutual_fund_fuzzy_match_respects_plan_and_option_tags(self):
+        schemes = pd.DataFrame([
+            {"code": "101", "name": "HDFC Mid Cap Opportunities Fund - Regular Plan - Growth"},
+            {"code": "102", "name": "HDFC Mid Cap Opportunities Fund - Direct Plan - IDCW"},
+        ])
+        matched = portfolio_refresh._resolve_fund_code(
+            "HDFC Mid Cap Opportunities Fund - Direct Plan - Growth",
+            schemes,
+        )
+        self.assertIsNone(matched)
+
 
 if __name__ == "__main__":
     unittest.main()

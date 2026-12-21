@@ -120,6 +120,22 @@ def _row_value(row: Sequence[Any], columns: Mapping[str, int], field: str) -> An
     return row[index] if index is not None and index < len(row) else None
 
 
+_SUMMARY_LABELS = {
+    "total", "grandtotal", "subtotal", "portfoliototal", "nettotal", "summary",
+}
+
+
+def _is_summary_row(label: str) -> bool:
+    normalized = _normalized_label(label)
+    return not normalized or normalized in _SUMMARY_LABELS
+
+
+def _company_name_key(value: Any) -> str:
+    text = re.sub(r"[^a-z0-9\s]", " ", str(value or "").lower())
+    tokens = [token for token in text.split() if token not in {"limited", "ltd", "pvt", "private"}]
+    return "".join(tokens)
+
+
 def _parse_stock_sheets(
     sheets: Mapping[str, pd.DataFrame],
     file_bytes: bytes,
@@ -140,6 +156,17 @@ def _parse_stock_sheets(
         for row in master.itertuples(index=False)
         if getattr(row, "name", None) and getattr(row, "symbol", None)
     } if {"name", "symbol"}.issubset(master.columns) else {}
+    short_name_to_symbol: dict[str, str] = {}
+    if {"name", "symbol"}.issubset(master.columns):
+        counts: dict[str, int] = {}
+        candidates: dict[str, str] = {}
+        for row in master.itertuples(index=False):
+            key = _company_name_key(getattr(row, "name", ""))
+            sym = str(getattr(row, "symbol", "")).strip().upper()
+            if key and sym:
+                counts[key] = counts.get(key, 0) + 1
+                candidates[key] = sym
+        short_name_to_symbol = {k: v for k, v in candidates.items() if counts[k] == 1}
 
     holdings: list[dict[str, Any]] = []
     for row in frame.iloc[header_index + 1:].itertuples(index=False, name=None):
@@ -147,7 +174,7 @@ def _parse_stock_sheets(
         symbol_value = _row_value(row, columns, "symbol")
         isin = str(_row_value(row, columns, "isin") or "").strip().upper()
         name = str(name_value or symbol_value or "").strip()
-        if not name or _normalized_label(name) in {"total", "grandtotal"}:
+        if _is_summary_row(name):
             continue
         quantity = _number(_row_value(row, columns, "quantity"), "Quantity", optional=True)
         if quantity is None:
@@ -167,23 +194,19 @@ def _parse_stock_sheets(
         if current_value is None:
             raise ValueError("Stock export must include Closing value or Closing price.")
 
+        # Prefer authoritative ISIN over name/symbol heuristics so holdings like
+        # "Reliance Power" or "Indian Oil Corp" never map to unrelated stocks.
         raw_symbol = str(symbol_value or "").strip().upper()
-        if raw_symbol and (
+        symbol = isin_to_symbol.get(isin, "") if isin else ""
+        if not symbol and raw_symbol and (
             raw_symbol in symbol_set
             or (not symbol_set and re.fullmatch(r"[A-Z0-9._-]{1,40}", raw_symbol))
         ):
             symbol = raw_symbol
-        else:
-            symbol = isin_to_symbol.get(isin, "")
-        if not symbol and name:
+        if not symbol and name and name_to_symbol:
             symbol = name_to_symbol.get(_normalized_label(name), "")
-        if not symbol and symbol_set:
-            possible_symbols = [
-                candidate for candidate in symbol_set
-                if re.search(rf"(?<![A-Z0-9]){re.escape(candidate)}(?![A-Z0-9])", name.upper())
-            ]
-            if len(possible_symbols) == 1:
-                symbol = possible_symbols[0]
+            if not symbol:
+                symbol = short_name_to_symbol.get(_company_name_key(name), "")
 
         holdings.append({
             "symbol": symbol or None,
@@ -224,7 +247,7 @@ def _parse_fund_sheets(
     holdings: list[dict[str, Any]] = []
     for row in frame.iloc[header_index + 1:].itertuples(index=False, name=None):
         name = str(_row_value(row, columns, "scheme") or "").strip()
-        if not name:
+        if _is_summary_row(name):
             continue
         units = _number(_row_value(row, columns, "quantity"), "Fund units", optional=True)
         if units is None:

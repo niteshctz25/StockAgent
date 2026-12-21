@@ -211,9 +211,22 @@ Preserve these architectural constraints:
   handling dash/NA placeholders), fixed flat-price RSI (`50.0`), updated
   `.env.example`, made `tests/qa_browser_check.py` cross-platform, and removed
   stray duplicate `_.gitignore`.
+- Fixed P&L valuation corruption root causes (2026-12-21): removed single-word
+  `possible_symbols` matching in `portfolio_data.py` and `portfolio_refresh.py`
+  (which mis-mapped names like `"Reliance Power Ltd"` → `"RELIANCE"` and
+  `"Indian Oil Corporation Ltd"` → `"OIL"`), made ISIN authoritative and
+  self-healing on refresh, tightened MFAPI plan/option matching
+  (`DIRECT`/`REGULAR`, `GROWTH`/`IDCW`/`BONUS`), skipped total/summary rows in
+  mutual-fund imports, and allowed re-uploading the same Groww statement to
+  reset values whenever `refreshed_at IS NOT NULL`.
+- Added Top 10 AI-ranked stocks (12-factor scoring, factor-scaled upside %,
+  target, ATR stop-loss, hold days, confidence %, rationale, optional Gemini
+  public-indicator notes), Top 10 Direct Growth mutual funds (18/18 live MFAPI
+  match), live NSE sector index trends (`sector_index_performance()`), and
+  Virtual Portfolio auto-analyze & buy at live NSE/BSE price (paper-only).
 - QA on 2026-12-21:
-  `.venv/bin/python -m unittest tests.qa_market_check tests.qa_dashboard_check tests.qa_database_check tests.qa_portfolio_check -v`
-  passed all 38 tests; `py_compile`, `.streamlit/config.toml` TOML parse, and
+  `.venv/bin/python -m unittest tests.qa_market_check tests.qa_dashboard_check tests.qa_database_check tests.qa_portfolio_check`
+  passed all 47 tests; `py_compile`, `.streamlit/config.toml` TOML parse, and
   `git diff --check` passed; login (`8503`) and synthetic authenticated shell
   (`8504`) were visually inspected in Chromium.
 

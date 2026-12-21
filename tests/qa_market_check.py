@@ -122,6 +122,113 @@ class MarketHelperTests(unittest.TestCase):
 
         self.assertEqual(result.iloc[0]["rsi"], 50.0)
 
+    def test_enrich_stock_recommendations_scales_upside_with_factor_strength(self):
+        from market_data import enrich_stock_recommendations
+
+        df = pd.DataFrame([
+            {
+                "symbol": "STRONGCO",
+                "price": 100.0,
+                "ma20": 95.0,
+                "ma50": 90.0,
+                "ma200": 80.0,
+                "rsi": 58.0,
+                "macd": 2.0,
+                "macd_signal": 1.0,
+                "volatility_pct": 20.0,
+                "bollinger_width": 0.08,
+                "volume_ratio": 1.5,
+                "return_1m_pct": 8.0,
+                "return_3m_pct": 14.0,
+                "return_6m_pct": 25.0,
+                "return_1y_pct": 35.0,
+                "atr": 2.5,
+                "score": 30,
+            },
+            {
+                "symbol": "WEAKCO",
+                "price": 100.0,
+                "ma20": 105.0,
+                "ma50": 110.0,
+                "ma200": 120.0,
+                "rsi": 35.0,
+                "macd": -2.0,
+                "macd_signal": -1.0,
+                "volatility_pct": 40.0,
+                "bollinger_width": 0.25,
+                "volume_ratio": 0.7,
+                "return_1m_pct": -5.0,
+                "return_3m_pct": -8.0,
+                "return_6m_pct": -15.0,
+                "return_1y_pct": -20.0,
+                "atr": 2.5,
+                "score": 0,
+            },
+        ])
+        enriched = enrich_stock_recommendations(df)
+        strong = enriched.loc[enriched["symbol"] == "STRONGCO"].iloc[0]
+        weak = enriched.loc[enriched["symbol"] == "WEAKCO"].iloc[0]
+
+        self.assertEqual(strong["rank"], 1)
+        self.assertGreater(strong["confidence_pct"], weak["confidence_pct"])
+        self.assertGreater(strong["expected_upside_pct"], weak["expected_upside_pct"])
+        self.assertGreater(strong["target_price"], strong["price"])
+        self.assertLess(strong["stop_loss"], strong["price"])
+        self.assertIn("30–60 days", strong["hold_days"])
+        self.assertEqual(weak["signal"], "Avoid")
+        self.assertTrue(strong["why_choose"])
+
+    def test_match_direct_growth_scheme_excludes_regular_and_idcw(self):
+        from market_data import match_direct_growth_scheme
+
+        schemes = pd.DataFrame([
+            {"code": "1", "name": "Parag Parikh Flexi Cap Fund - Regular Plan - Growth"},
+            {"code": "2", "name": "Parag Parikh Flexi Cap Fund - Direct Plan - IDCW"},
+            {"code": "3", "name": "Parag Parikh Flexi Cap Fund - Direct Plan - Growth"},
+        ])
+        matched = match_direct_growth_scheme(schemes, "Parag Parikh Flexi Cap Fund")
+        self.assertEqual(matched, ("3", "Parag Parikh Flexi Cap Fund - Direct Plan - Growth"))
+
+    def test_rank_top_mutual_funds_computes_metrics_and_caps_at_ten(self):
+        from market_data import rank_top_mutual_funds
+
+        schemes = pd.DataFrame([
+            {"code": "101", "name": "Parag Parikh Flexi Cap Fund - Direct Plan - Growth"},
+            {"code": "102", "name": "HDFC Flexi Cap Fund - Direct Plan - Growth"},
+        ])
+        dates = pd.date_range("2023-01-01", periods=1100, freq="D")
+
+        def _fake_nav(code):
+            growth = 1.6 if code == "101" else 1.25
+            return (
+                pd.DataFrame({"date": dates, "nav": np.linspace(100.0, 100.0 * growth, len(dates))}),
+                f"Fund {code}",
+            )
+
+        ranked = rank_top_mutual_funds(schemes, _fake_nav)
+        self.assertEqual(len(ranked), 2)
+        self.assertEqual(ranked.iloc[0]["Code"], "101")
+        self.assertGreater(ranked.iloc[0]["Confidence %"], ranked.iloc[1]["Confidence %"])
+        self.assertGreater(ranked.iloc[0]["Target 1Y (₹)"], ranked.iloc[0]["NAV (₹)"])
+        self.assertLess(ranked.iloc[0]["Review Stop (₹)"], ranked.iloc[0]["NAV (₹)"])
+
+    def test_sector_index_performance_returns_ranked_sectors(self):
+        from market_data import sector_index_performance
+
+        dates = pd.date_range("2026-01-01", periods=70, freq="D")
+        cols = pd.MultiIndex.from_product([["^NSEBANK", "^CNXIT"], ["Close"]], names=["Ticker", "Price"])
+        frame = pd.DataFrame(
+            np.column_stack([np.linspace(100.0, 115.0, len(dates)), np.linspace(100.0, 92.0, len(dates))]),
+            index=dates,
+            columns=cols,
+        )
+        with patch.object(yf, "download", return_value=frame):
+            sectors = sector_index_performance()
+
+        self.assertEqual(sectors.iloc[0]["Sector"], "NIFTY Bank")
+        self.assertEqual(sectors.iloc[0]["Trend"], "Bullish")
+        self.assertEqual(sectors.iloc[1]["Trend"], "Bearish")
+
 
 if __name__ == "__main__":
     unittest.main()

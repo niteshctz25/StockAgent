@@ -1,11 +1,14 @@
 import logging
 from datetime import datetime
 
+from html import escape
+
 import pandas as pd
 import streamlit as st
 
+from market_data import enrich_stock_recommendations
 from .constants import IST
-from .data import live_prices
+from .data import analyse, live_price_for_exchange, live_prices
 
 
 def _format_ist_timestamp(value) -> str:
@@ -72,6 +75,27 @@ def render_virtual_portfolio(stockagent_db) -> None:
     trade_notice = st.session_state.pop("virtual_trade_notice", None)
     if trade_notice:
         st.success(trade_notice)
+
+    last_auto_analysis = st.session_state.get("virtual_last_auto_analysis")
+    if last_auto_analysis:
+        st.markdown(
+            f"""
+            <div class="ai-signal-card" style="margin-bottom:14px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                <div style="font-size:15px;font-weight:800;color:#0f172a">⚡ Last auto paper buy: {escape(str(last_auto_analysis['symbol']))} ({escape(str(last_auto_analysis['exchange']))})</div>
+                <span class="tag-buy">{escape(str(last_auto_analysis.get('signal', 'Paper fill')))} · {float(last_auto_analysis.get('confidence_pct', 0)):.0f}%</span>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:8px;font-size:12px">
+                <div><div style="color:#64748b">Executed price</div><div style="font-weight:700;color:#0f172a">₹{float(last_auto_analysis['price']):,.2f}</div></div>
+                <div><div style="color:#64748b">Target</div><div style="font-weight:700;color:#15803d">{f"₹{float(last_auto_analysis['target_price']):,.2f}" if last_auto_analysis.get('target_price') else "N/A"}</div></div>
+                <div><div style="color:#64748b">Stop loss</div><div style="font-weight:700;color:#b91c1c">{f"₹{float(last_auto_analysis['stop_loss']):,.2f}" if last_auto_analysis.get('stop_loss') else "N/A"}</div></div>
+                <div><div style="color:#64748b">Hold period</div><div style="font-weight:700;color:#0284c7">{escape(str(last_auto_analysis.get('hold_days', 'N/A')))}</div></div>
+              </div>
+              <div style="font-size:12px;color:#334155;margin-top:6px"><b>Analysis:</b> {escape(str(last_auto_analysis.get('why_choose', 'Executed at live fetched price.')))}</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
     if "virtual_transactions" not in st.session_state:
         st.session_state.virtual_transactions = []
@@ -162,56 +186,178 @@ def render_virtual_portfolio(stockagent_db) -> None:
     buy_tab, sell_tab, holdings_tab, history_tab = st.tabs(["Buy", "Sell", "Holdings", "Transaction history"])
 
     with buy_tab:
-        with st.form("virtual_buy_form"):
-            c1, c2 = st.columns(2)
-            symbol = c1.text_input("Stock symbol", placeholder="RELIANCE").strip().upper()
-            exchange = c2.segmented_control("Exchange", ["NSE", "BSE"], default="NSE")
-            c3, c4 = st.columns(2)
-            purchase_date = c3.date_input("Purchase date", value=datetime.now(IST).date())
-            purchase_price = c4.number_input("Purchase price (₹)", min_value=0.01, value=100.0, step=1.0)
-            c5, c6 = st.columns(2)
-            quantity = c5.number_input("Quantity", min_value=0.0001, value=1.0, step=1.0)
-            brokerage = c6.number_input("Brokerage / charges (₹)", min_value=0.0, value=0.0, step=10.0)
-            other_charges = st.number_input("Other transaction charges (₹)", min_value=0.0, value=0.0, step=10.0)
-            notes = st.text_area("Investment notes", placeholder="Why are you testing this position?")
-            confirm = st.form_submit_button("Confirm Virtual Purchase", type="primary", width="stretch")
+        st.markdown("#### ⚡ Auto-analyze & buy at live market price")
+        st.caption(
+            "Enter a stock symbol and number of shares. StockAgent fetches the latest live "
+            "market price, runs multi-factor analysis, and records a **paper-only** purchase "
+            "automatically (never places a real brokerage order)."
+        )
+        with st.form("virtual_auto_buy_form"):
+            ac1, ac2, ac3 = st.columns([2, 1.1, 1.2])
+            auto_symbol = ac1.text_input(
+                "Stock symbol", placeholder="TCS", key="auto_buy_symbol"
+            ).strip().upper()
+            auto_exchange = ac2.segmented_control(
+                "Exchange", ["NSE", "BSE"], default="NSE", key="auto_buy_exchange"
+            )
+            auto_qty = ac3.number_input(
+                "Number of shares",
+                min_value=1,
+                value=1,
+                step=1,
+                key="auto_buy_quantity",
+            )
+            auto_notes = st.text_input(
+                "Notes (optional)",
+                placeholder="Auto paper entry at current market price",
+                key="auto_buy_notes",
+            )
+            auto_submit = st.form_submit_button(
+                "Analyze live price & auto-buy (paper)",
+                type="primary",
+                width="stretch",
+            )
 
-        if confirm:
-            if not symbol:
+        if auto_submit:
+            if not auto_symbol:
                 st.error("Enter a stock symbol.")
-            elif exchange not in ("NSE", "BSE"):
+            elif auto_exchange not in ("NSE", "BSE"):
                 st.error("Select an exchange (NSE or BSE).")
             else:
-                gross = float(quantity) * float(purchase_price)
-                total = gross + float(brokerage) + float(other_charges)
-                if use_database:
-                    try:
-                        stockagent_db.virtual_buy(
-                            st.session_state["user_id"], symbol, symbol, exchange,
-                            purchase_date, float(quantity), float(purchase_price),
-                            float(brokerage), float(other_charges), notes,
+                with st.spinner(f"Fetching live {auto_exchange} price and analyzing {auto_symbol}..."):
+                    fetched_price = live_price_for_exchange(auto_symbol, auto_exchange)
+                    analysis_info: dict = {}
+                    if auto_exchange == "NSE":
+                        try:
+                            raw_analysis = analyse((auto_symbol,))
+                            enriched = enrich_stock_recommendations(raw_analysis)
+                            if not enriched.empty:
+                                analysis_info = enriched.iloc[0].to_dict()
+                        except Exception:
+                            logging.warning("Multi-factor analysis unavailable during auto paper buy.")
+                if fetched_price is None or fetched_price <= 0:
+                    st.error(
+                        f"Could not fetch a live price for {auto_symbol} ({auto_exchange}). "
+                        "No paper trade was recorded."
+                    )
+                else:
+                    qty_val = float(auto_qty)
+                    total_cost = qty_val * fetched_price
+                    today_ist = datetime.now(IST).date()
+                    signal_text = str(analysis_info.get("signal", "Paper fill"))
+                    conf_val = float(analysis_info.get("confidence_pct", 0.0))
+                    hold_text = str(analysis_info.get("hold_days", "Not analyzed"))
+                    why_text = str(
+                        analysis_info.get(
+                            "why_choose",
+                            "Purchased at latest live fetched market price (technical history unavailable).",
                         )
+                    )
+                    combined_note = (
+                        f"{auto_notes.strip()} | " if auto_notes.strip() else ""
+                    ) + f"Auto paper buy @ ₹{fetched_price:,.2f} ({signal_text}, {conf_val:.0f}%)"
+                    summary_payload = {
+                        "symbol": auto_symbol,
+                        "exchange": auto_exchange,
+                        "price": fetched_price,
+                        "signal": signal_text,
+                        "confidence_pct": conf_val,
+                        "target_price": analysis_info.get("target_price"),
+                        "stop_loss": analysis_info.get("stop_loss"),
+                        "hold_days": hold_text,
+                        "why_choose": why_text,
+                    }
+                    if use_database:
+                        try:
+                            stockagent_db.virtual_buy(
+                                st.session_state["user_id"],
+                                auto_symbol,
+                                auto_symbol,
+                                auto_exchange,
+                                today_ist,
+                                qty_val,
+                                fetched_price,
+                                0.0,
+                                0.0,
+                                combined_note[:2000],
+                            )
+                            st.session_state["virtual_last_auto_analysis"] = summary_payload
+                            st.session_state["virtual_trade_notice"] = (
+                                f"Auto paper purchase executed: {qty_val:g} × {auto_symbol} "
+                                f"@ ₹{fetched_price:,.2f} (total ₹{total_cost:,.2f})."
+                            )
+                            st.rerun()
+                        except ValueError as exc:
+                            st.error(f"Auto paper purchase failed: {exc}")
+                        except Exception:
+                            logging.exception("Auto virtual purchase could not be saved")
+                            st.error("Auto paper purchase could not be saved. Please try again later.")
+                    else:
+                        st.session_state.virtual_transactions.append({
+                            "symbol": auto_symbol, "stock_name": auto_symbol, "exchange": auto_exchange,
+                            "transaction_type": "BUY", "transaction_date": today_ist,
+                            "quantity": qty_val, "price": fetched_price,
+                            "brokerage": 0.0, "other_charges": 0.0,
+                            "notes": combined_note[:2000], "allocated_cost_basis": None, "realized_pnl": None,
+                        })
+                        st.session_state["virtual_last_auto_analysis"] = summary_payload
                         st.session_state["virtual_trade_notice"] = (
-                            f"Virtual purchase saved: {quantity:g} × {symbol} for ₹{total:,.2f}"
+                            f"Auto paper purchase saved locally: {qty_val:g} × {auto_symbol} "
+                            f"@ ₹{fetched_price:,.2f} (total ₹{total_cost:,.2f})."
                         )
                         st.rerun()
-                    except ValueError as exc:
-                        st.error(f"Virtual purchase failed: {exc}")
-                    except Exception:
-                        logging.exception("Virtual purchase could not be saved")
-                        st.error("Virtual purchase could not be saved. Please try again later.")
+
+        with st.expander("Manual buy entry (custom price or date)", False):
+            with st.form("virtual_buy_form"):
+                c1, c2 = st.columns(2)
+                symbol = c1.text_input("Stock symbol", placeholder="RELIANCE").strip().upper()
+                exchange = c2.segmented_control("Exchange", ["NSE", "BSE"], default="NSE")
+                c3, c4 = st.columns(2)
+                purchase_date = c3.date_input("Purchase date", value=datetime.now(IST).date())
+                purchase_price = c4.number_input("Purchase price (₹)", min_value=0.01, value=100.0, step=1.0)
+                c5, c6 = st.columns(2)
+                quantity = c5.number_input("Quantity", min_value=0.0001, value=1.0, step=1.0)
+                brokerage = c6.number_input("Brokerage / charges (₹)", min_value=0.0, value=0.0, step=10.0)
+                other_charges = st.number_input("Other transaction charges (₹)", min_value=0.0, value=0.0, step=10.0)
+                notes = st.text_area("Investment notes", placeholder="Why are you testing this position?")
+                confirm = st.form_submit_button("Confirm Virtual Purchase", type="secondary", width="stretch")
+
+            if confirm:
+                if not symbol:
+                    st.error("Enter a stock symbol.")
+                elif exchange not in ("NSE", "BSE"):
+                    st.error("Select an exchange (NSE or BSE).")
                 else:
-                    st.session_state.virtual_transactions.append({
-                        "symbol": symbol, "stock_name": symbol, "exchange": exchange,
-                        "transaction_type": "BUY", "transaction_date": purchase_date,
-                        "quantity": float(quantity), "price": float(purchase_price),
-                        "brokerage": float(brokerage), "other_charges": float(other_charges),
-                        "notes": notes or None, "allocated_cost_basis": None, "realized_pnl": None,
-                    })
-                    st.session_state["virtual_trade_notice"] = (
-                        f"Virtual purchase saved locally: {quantity:g} × {symbol} for ₹{total:,.2f}"
-                    )
-                    st.rerun()
+                    gross = float(quantity) * float(purchase_price)
+                    total = gross + float(brokerage) + float(other_charges)
+                    if use_database:
+                        try:
+                            stockagent_db.virtual_buy(
+                                st.session_state["user_id"], symbol, symbol, exchange,
+                                purchase_date, float(quantity), float(purchase_price),
+                                float(brokerage), float(other_charges), notes,
+                            )
+                            st.session_state["virtual_trade_notice"] = (
+                                f"Virtual purchase saved: {quantity:g} × {symbol} for ₹{total:,.2f}"
+                            )
+                            st.rerun()
+                        except ValueError as exc:
+                            st.error(f"Virtual purchase failed: {exc}")
+                        except Exception:
+                            logging.exception("Virtual purchase could not be saved")
+                            st.error("Virtual purchase could not be saved. Please try again later.")
+                    else:
+                        st.session_state.virtual_transactions.append({
+                            "symbol": symbol, "stock_name": symbol, "exchange": exchange,
+                            "transaction_type": "BUY", "transaction_date": purchase_date,
+                            "quantity": float(quantity), "price": float(purchase_price),
+                            "brokerage": float(brokerage), "other_charges": float(other_charges),
+                            "notes": notes or None, "allocated_cost_basis": None, "realized_pnl": None,
+                        })
+                        st.session_state["virtual_trade_notice"] = (
+                            f"Virtual purchase saved locally: {quantity:g} × {symbol} for ₹{total:,.2f}"
+                        )
+                        st.rerun()
 
     with sell_tab:
         if virtual_positions:

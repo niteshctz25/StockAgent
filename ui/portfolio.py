@@ -122,7 +122,8 @@ def render_portfolio_imports(stockagent_db) -> None:
                 )
             st.success(
                 f"Saved {imported} statement file(s) to your account. "
-                "Upload updated statements when your holdings change."
+                "Re-upload an updated or original statement anytime to reset values "
+                "back to your Groww export."
             )
         if failures and not imported:
             st.info("No statement files were imported.")

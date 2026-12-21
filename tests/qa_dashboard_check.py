@@ -339,6 +339,65 @@ class DashboardPerformanceTests(unittest.TestCase):
             self.assertFalse(app.exception, app.exception)
             self.assertEqual(app.session_state["active_nav"], "Watchlist")
 
+    def test_virtual_auto_buy_fetches_live_price_and_records_paper_trade(self):
+        stub_database = types.ModuleType("database")
+        stub_database.database_url = lambda: "postgresql://test"
+        stub_database.init_database = lambda: None
+        stub_database.get_user_profile = lambda user_id: {
+            "username": "qa",
+            "full_name": "QA User",
+            "risk_profile": "MODERATE",
+        }
+        stub_database.get_virtual_positions = lambda user_id: []
+        stub_database.get_virtual_transactions = lambda user_id: []
+        stub_database.virtual_buy = Mock(return_value="tx-1")
+        analysis_df = pd.DataFrame([{
+            "symbol": "TCS",
+            "price": 3450.0,
+            "ma20": 3400.0,
+            "ma50": 3300.0,
+            "ma200": 3200.0,
+            "rsi": 57.0,
+            "macd": 12.0,
+            "macd_signal": 8.0,
+            "volatility_pct": 18.0,
+            "bollinger_width": 0.09,
+            "volume_ratio": 1.3,
+            "return_1m_pct": 5.0,
+            "return_3m_pct": 9.0,
+            "return_6m_pct": 16.0,
+            "return_1y_pct": 22.0,
+            "atr": 45.0,
+            "score": 28,
+        }])
+
+        with (
+            patch.dict(sys.modules, {"database": stub_database}),
+            patch.object(market_data.yf, "download", return_value=pd.DataFrame()),
+            patch("ui.data.live_price_for_exchange", return_value=3450.0) as price_fn,
+            patch("ui.data.analyse", return_value=analysis_df),
+        ):
+            app = AppTest.from_file(
+                str(Path(__file__).resolve().parents[1] / "dashboard.py")
+            )
+            app.session_state["user_id"] = str(uuid.uuid4())
+            app.session_state["active_nav"] = "Virtual Portfolio"
+            app.run(timeout=30)
+
+            self.assertFalse(app.exception, app.exception)
+            app.text_input(key="auto_buy_symbol").set_value("tcs")
+            app.number_input(key="auto_buy_quantity").set_value(3)
+            app.button(key="FormSubmitter:virtual_auto_buy_form-Analyze live price & auto-buy (paper)").click().run(timeout=30)
+
+        self.assertFalse(app.exception, app.exception)
+        price_fn.assert_called_once_with("TCS", "NSE")
+        stub_database.virtual_buy.assert_called_once()
+        args = stub_database.virtual_buy.call_args.args
+        self.assertEqual(args[1], "TCS")
+        self.assertEqual(args[3], "NSE")
+        self.assertEqual(args[5], 3.0)
+        self.assertEqual(args[6], 3450.0)
+
 
 if __name__ == "__main__":
     unittest.main()

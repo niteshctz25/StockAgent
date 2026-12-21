@@ -94,3 +94,40 @@ def stock_candles(symbol, period="6mo"):
 @st.cache_data(ttl=300, max_entries=2)
 def market_index_quotes():
     return market_data.market_index_quotes()
+
+
+@st.cache_data(ttl=900, max_entries=2)
+def sector_index_performance():
+    return market_data.sector_index_performance()
+
+
+@st.cache_data(ttl=120, max_entries=100)
+def live_price_for_exchange(symbol: str, exchange: str = "NSE") -> float | None:
+    clean_symbol = str(symbol or "").strip().upper()
+    if not clean_symbol:
+        return None
+    suffix = ".BO" if str(exchange or "NSE").upper() == "BSE" else ".NS"
+    ticker = f"{clean_symbol}{suffix}"
+    for period, interval in (("5d", "5m"), ("5d", "1d")):
+        try:
+            frame = yf.download(
+                ticker,
+                period=period,
+                interval=interval,
+                auto_adjust=True,
+                progress=False,
+                threads=False,
+            )
+            if frame is None or frame.empty:
+                continue
+            close = frame["Close"] if "Close" in frame.columns else pd.Series(dtype="float64")
+            if isinstance(close, pd.DataFrame):
+                close = close.iloc[:, 0]
+            close = pd.to_numeric(close, errors="coerce").dropna()
+            if not close.empty:
+                price = float(close.iloc[-1])
+                if pd.notna(price) and price > 0:
+                    return round(price, 2)
+        except Exception:
+            continue
+    return None
