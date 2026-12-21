@@ -29,7 +29,7 @@ def etf_universe():
     return sorted(set(fallbacks))
 
 
-@st.cache_data(ttl=3600, max_entries=50)
+@st.cache_data(ttl=120, max_entries=50)
 def live_prices(symbols):
     symbols = tuple(sorted({str(s).strip().upper() for s in symbols if str(s).strip()}))
     if not symbols:
@@ -143,3 +143,31 @@ def live_price_for_exchange(symbol: str, exchange: str = "NSE") -> float | None:
         except Exception:
             continue
     return None
+
+
+@st.cache_data(ttl=120, max_entries=50)
+def cached_prices_by_exchange(items) -> dict[tuple[str, str], float]:
+    normalized = tuple(
+        sorted({
+            (str(sym).strip().upper(), "BSE" if str(ex or "NSE").strip().upper() == "BSE" else "NSE")
+            for sym, ex in items
+            if str(sym).strip()
+        })
+    )
+    if not normalized:
+        return {}
+    return market_data.latest_prices_by_exchange(normalized)
+
+
+def fresh_prices_by_exchange(items) -> dict[tuple[str, str], float]:
+    """Uncached Yahoo Finance fetch for explicit user-triggered Virtual Portfolio refreshes."""
+    normalized = tuple(
+        sorted({
+            (str(sym).strip().upper(), "BSE" if str(ex or "NSE").strip().upper() == "BSE" else "NSE")
+            for sym, ex in items
+            if str(sym).strip()
+        })
+    )
+    if not normalized:
+        return {}
+    return market_data.latest_prices_by_exchange(normalized)

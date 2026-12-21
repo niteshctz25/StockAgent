@@ -1,5 +1,5 @@
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 
 from html import escape
 
@@ -8,7 +8,12 @@ import streamlit as st
 
 from market_data import enrich_stock_recommendations
 from .constants import IST
-from .data import analyse, live_price_for_exchange, live_prices
+from .data import (
+    analyse,
+    cached_prices_by_exchange,
+    fresh_prices_by_exchange,
+    live_price_for_exchange,
+)
 
 
 def _format_ist_timestamp(value) -> str:
@@ -20,19 +25,25 @@ def _format_ist_timestamp(value) -> str:
     return f"{timestamp.tz_convert(IST):%d %b %Y, %I:%M %p IST}"
 
 
-def _fetch_batched_prices(symbols) -> dict[str, float]:
-    unique_symbols = tuple(sorted({str(s).strip().upper() for s in symbols if str(s).strip()}))
-    if not unique_symbols:
+def _position_key(position: dict) -> tuple[str, str]:
+    symbol = str(position.get("symbol") or position.get("stock_symbol") or "").strip().upper()
+    exchange = "BSE" if str(position.get("exchange") or "NSE").strip().upper() == "BSE" else "NSE"
+    return symbol, exchange
+
+
+def _fetch_batched_prices(positions) -> dict[tuple[str, str], float]:
+    unique_pairs = tuple(sorted({_position_key(p) for p in positions if p.get("symbol") or p.get("stock_symbol")}))
+    if not unique_pairs:
         return {}
     try:
-        series = live_prices(unique_symbols)
+        raw_map = cached_prices_by_exchange(unique_pairs)
         return {
-            str(sym).upper(): float(val)
-            for sym, val in series.items()
+            (str(sym).upper(), str(ex).upper()): float(val)
+            for (sym, ex), val in raw_map.items()
             if pd.notna(val) and float(val) > 0
         }
     except Exception:
-        logging.warning("Live prices unavailable for virtual portfolio.")
+        logging.warning("Latest prices unavailable for virtual portfolio.")
         return {}
 
 
@@ -76,6 +87,14 @@ def render_virtual_portfolio(stockagent_db) -> None:
     if trade_notice:
         st.success(trade_notice)
 
+    price_notice = st.session_state.pop("virtual_price_notice", None)
+    if price_notice:
+        level, msg = price_notice
+        if level == "warning":
+            st.warning(msg)
+        else:
+            st.success(msg)
+
     last_auto_analysis = st.session_state.get("virtual_last_auto_analysis")
     if last_auto_analysis:
         st.markdown(
@@ -115,7 +134,14 @@ def render_virtual_portfolio(stockagent_db) -> None:
         virtual_transactions = st.session_state.virtual_transactions
         virtual_positions = _positions_from_local_transactions(virtual_transactions)
 
-    quote_map = _fetch_batched_prices(p["symbol"] for p in virtual_positions)
+    quote_map = _fetch_batched_prices(virtual_positions)
+    fresh_quotes = st.session_state.get("virtual_fresh_quotes") or {}
+    if fresh_quotes:
+        quote_map.update({
+            (str(sym).upper(), str(ex).upper()): float(val)
+            for (sym, ex), val in fresh_quotes.items()
+            if pd.notna(val) and float(val) > 0
+        })
 
     invested = sum(float(p["cost_basis"]) for p in virtual_positions)
     current_value = 0.0
@@ -123,7 +149,7 @@ def render_virtual_portfolio(stockagent_db) -> None:
     for p in virtual_positions:
         qty = float(p["remaining_quantity"])
         cost = float(p["cost_basis"])
-        ltp = quote_map.get(str(p["symbol"]).upper())
+        ltp = quote_map.get(_position_key(p))
         value = qty * float(ltp) if ltp is not None else cost
         current_value += value
         unrealized_pnl += value - cost
@@ -152,10 +178,52 @@ def render_virtual_portfolio(stockagent_db) -> None:
             unsafe_allow_html=True,
         )
     else:
-        hdr_col1, hdr_col2 = st.columns([3.2, 1.3], vertical_alignment="center")
+        refreshed_at_utc = st.session_state.get("virtual_fresh_quotes_at")
+        refreshed_label = (
+            f" · Last refreshed {_format_ist_timestamp(refreshed_at_utc)}"
+            if refreshed_at_utc
+            else " · Auto-cached 2 min"
+        )
+        hdr_col1, hdr_col2, hdr_col3 = st.columns([2.4, 1.15, 1.25], vertical_alignment="center")
         with hdr_col1:
-            st.caption("Track simulated paper positions separately from your real portfolio.")
+            st.caption(f"Yahoo Finance NSE/BSE quotes (may be delayed){refreshed_label}")
         with hdr_col2:
+            if st.button(
+                "🔄 Refresh prices",
+                key="virtual_refresh_prices",
+                type="primary",
+                width="stretch",
+                disabled=not virtual_positions,
+            ):
+                pairs = tuple(sorted({_position_key(p) for p in virtual_positions}))
+                with st.spinner(f"Fetching fresh NSE/BSE prices for {len(pairs)} virtual position(s)..."):
+                    try:
+                        fetched = fresh_prices_by_exchange(pairs)
+                    except Exception:
+                        logging.exception("Virtual portfolio price refresh failed")
+                        fetched = {}
+                st.session_state["virtual_fresh_quotes"] = fetched
+                now_utc = datetime.now(timezone.utc)
+                st.session_state["virtual_fresh_quotes_at"] = now_utc.isoformat()
+                if fetched and len(fetched) == len(pairs):
+                    st.session_state["virtual_price_notice"] = (
+                        "success",
+                        f"Refreshed prices for all {len(fetched)}/{len(pairs)} virtual position(s) "
+                        f"at {_format_ist_timestamp(now_utc)}.",
+                    )
+                elif fetched:
+                    missing = [f"{s} ({e})" for s, e in pairs if (s, e) not in fetched]
+                    st.session_state["virtual_price_notice"] = (
+                        "warning",
+                        f"Refreshed {len(fetched)}/{len(pairs)} position(s). Unavailable: {', '.join(missing)}.",
+                    )
+                else:
+                    st.session_state["virtual_price_notice"] = (
+                        "warning",
+                        "Could not fetch updated quotes from Yahoo Finance right now. Falling back to last available / cost price.",
+                    )
+                st.rerun()
+        with hdr_col3:
             with st.popover("🗑️ Clear virtual history", width="stretch"):
                 st.write(
                     "This permanently deletes all your **virtual** positions and transactions. "
@@ -177,6 +245,8 @@ def render_virtual_portfolio(stockagent_db) -> None:
                             deleted = stockagent_db.clear_virtual_portfolio(st.session_state["user_id"])
                             st.session_state.virtual_transactions = []
                             st.session_state.pop("virtual_last_auto_analysis", None)
+                            st.session_state.pop("virtual_fresh_quotes", None)
+                            st.session_state.pop("virtual_fresh_quotes_at", None)
                             st.session_state["virtual_trade_notice"] = (
                                 f"Virtual history cleared ({deleted.get('transactions_deleted', 0)} transaction(s), "
                                 f"{deleted.get('positions_deleted', 0)} position(s) removed)."
@@ -188,6 +258,8 @@ def render_virtual_portfolio(stockagent_db) -> None:
                     else:
                         st.session_state.virtual_transactions = []
                         st.session_state.pop("virtual_last_auto_analysis", None)
+                        st.session_state.pop("virtual_fresh_quotes", None)
+                        st.session_state.pop("virtual_fresh_quotes_at", None)
                         st.session_state["virtual_trade_notice"] = "Local virtual history cleared."
                         st.rerun()
 
@@ -430,7 +502,7 @@ def render_virtual_portfolio(stockagent_db) -> None:
             )
             default_sell_price = max(
                 0.01,
-                float(quote_map.get(str(position["symbol"]).upper(), avg_cost)),
+                float(quote_map.get(_position_key(position), avg_cost)),
             )
             with st.form("virtual_sell_form"):
                 c1, c2 = st.columns(2)
@@ -495,7 +567,7 @@ def render_virtual_portfolio(stockagent_db) -> None:
         if virtual_positions:
             rows = []
             for position in virtual_positions:
-                current = quote_map.get(str(position["symbol"]).upper())
+                current = quote_map.get(_position_key(position))
                 qty = float(position["remaining_quantity"])
                 cost = float(position["cost_basis"])
                 avg = cost / qty if qty else 0.0
@@ -512,6 +584,7 @@ def render_virtual_portfolio(stockagent_db) -> None:
                     "Unrealized P&L": round(pnl, 2),
                     "Return %": round(pnl / cost * 100, 2) if cost else 0.0,
                     "Exchange": position["exchange"],
+                    "Price source": "Yahoo Finance" if current is not None else "Fallback (cost)",
                 })
             st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch", alt="Active virtual portfolio holdings")
         else:

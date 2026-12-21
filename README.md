@@ -28,7 +28,9 @@
     interactive NAV chart dialogs, `"Check AMC / Groww"` expense-ratio note, and
     full MFAPI scheme search.
 - Virtual Portfolio includes a clean fresh-start empty state, a user-scoped
-  **Clear virtual history** action (with confirmation), and **Auto-analyze & buy
+  **Clear virtual history** action (with confirmation), a **`Refresh prices`**
+  button for uncached NSE/BSE Yahoo Finance quotes (with IST refresh timestamp
+  and `Price source` column; no global cache clearing), and **Auto-analyze & buy
   at live market price** (paper trading only — enter symbol, exchange, and share
   count; StockAgent fetches the latest NSE/BSE price, runs multi-factor analysis,
   and records the simulated buy automatically without calling any brokerage API).
@@ -41,11 +43,11 @@
 - Watchlist supports user-scoped add/update/remove controls, batched live price
   lookups, and IST timestamps. Settings persists full name and risk profile to
   PostgreSQL.
-- Uses 5-minute NSE candles (5-day window for off-hours availability) for the
-  latest available market price.
-- Caches current-price data for 1 hour and technical analysis for 5 minutes;
-  data refreshes on a user-initiated portfolio update or scheduled run, not on
-  a background UI timer.
+- Uses 5-minute NSE/BSE candles (5-day window for off-hours availability, daily
+  fallback) for the latest available Yahoo Finance price.
+- Caches current-price data for 2 minutes and technical analysis for 5 minutes;
+  data refreshes on user-initiated refresh buttons or scheduled runs, not on a
+  background UI timer.
 - Stock and ETF searches match against the NSE equity universe before the
   scanner applies its selected limit. Scans are explicit, capped at 200
   symbols, and their displayed results persist until another scan is started.

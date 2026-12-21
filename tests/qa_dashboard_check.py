@@ -529,6 +529,59 @@ class DashboardPerformanceTests(unittest.TestCase):
             self.assertFalse(app.exception, app.exception)
             self.assertNotIn("selected_sector", app.session_state)
 
+    def test_virtual_portfolio_refresh_button_updates_prices_and_pnl(self):
+        stub_database = types.ModuleType("database")
+        stub_database.database_url = lambda: "postgresql://test"
+        stub_database.init_database = lambda: None
+        stub_database.get_user_profile = lambda user_id: {
+            "username": "qa",
+            "full_name": "QA User",
+            "risk_profile": "MODERATE",
+        }
+        stub_database.get_virtual_positions = lambda user_id: [
+            {
+                "symbol": "TCS", "stock_name": "TCS", "exchange": "NSE",
+                "remaining_quantity": 2.0, "cost_basis": 6800.0,
+            },
+            {
+                "symbol": "RELIANCE", "stock_name": "Reliance", "exchange": "BSE",
+                "remaining_quantity": 1.0, "cost_basis": 2800.0,
+            },
+        ]
+        stub_database.get_virtual_transactions = lambda user_id: [{
+            "symbol": "TCS", "stock_name": "TCS", "exchange": "NSE",
+            "transaction_type": "BUY", "transaction_date": "2026-12-20",
+            "quantity": 2.0, "price": 3400.0, "brokerage": 0.0, "other_charges": 0.0,
+            "notes": "", "realized_pnl": None, "created_at": "2026-12-20T03:00:00Z",
+        }]
+        initial_quotes = {("TCS", "NSE"): 3400.0, ("RELIANCE", "BSE"): 2800.0}
+        refreshed_quotes = {("TCS", "NSE"): 3600.0, ("RELIANCE", "BSE"): 3000.0}
+
+        with (
+            patch.dict(sys.modules, {"database": stub_database}),
+            patch.object(market_data.yf, "download", return_value=pd.DataFrame()),
+            patch("ui.data.cached_prices_by_exchange", return_value=initial_quotes),
+            patch("ui.virtual_portfolio.fresh_prices_by_exchange", return_value=refreshed_quotes) as fresh_fn,
+        ):
+            app = AppTest.from_file(
+                str(Path(__file__).resolve().parents[1] / "dashboard.py")
+            )
+            app.session_state["user_id"] = str(uuid.uuid4())
+            app.session_state["active_nav"] = "Virtual Portfolio"
+            app.run(timeout=30)
+
+            self.assertFalse(app.exception, app.exception)
+            app.button(key="virtual_refresh_prices").click().run(timeout=30)
+
+        self.assertFalse(app.exception, app.exception)
+        fresh_fn.assert_called_once_with((("RELIANCE", "BSE"), ("TCS", "NSE")))
+        # Invested: 6800 + 2800 = 9600; Refreshed value: 7200 + 3000 = 10200; Unrealized P&L: +600
+        self.assertTrue(any(m.label == "Current value" and m.value == "₹10,200" for m in app.metric))
+        self.assertTrue(any(m.label == "Unrealized P&L" and m.value == "₹600" for m in app.metric))
+        holdings_df = app.dataframe[0].value
+        self.assertIn("Price source", holdings_df.columns)
+        self.assertTrue((holdings_df["Price source"] == "Yahoo Finance").all())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -35,15 +35,16 @@ Growth schemes across Equity/Debt/Hybrid, risk badges, `"Check AMC / Groww"`
 expense ratio label, NAV dialogs, and MFAPI search). Added `app_migrations` +
 one-time idempotent virtual-only history clear migration
 (`clear_virtual_history_2026_12_21`), user-scoped `clear_virtual_portfolio()`,
-and a clean empty state card in `../ui/virtual_portfolio.py`. QA passed: 54
-unit tests, 120/120 live NSE sector tickers, 26/26 live MFAPI matches,
-`py_compile`, `config.toml` parse, `git diff --check`, and browser visual QA
-(`1440×900`, `980×844` mobile Desktop site, `390×844`, plus clickable Defence
-sector detail flow). Remaining hosted action: update `STOCKAGENT_USERNAME`
-GitHub Actions secret to the 3–32 char `[a-z0-9._-]` login username (run
-`50858223740` connected to PostgreSQL cleanly and stopped on username format).
-See `DESIGN_AND_IMPLEMENTATION.md` and `../IMPLEMENTATION_STATUS.md` for
-details.
+and a clean empty state card + uncached **`Refresh prices`** button
+(NSE/BSE `.NS`/`.BO`, 2-min cache TTL, `Price source` column, IST timestamp)
+in `../ui/virtual_portfolio.py`. QA passed: 56 unit tests, 120/120 live NSE
+sector tickers, 26/26 live MFAPI matches, `py_compile`, `config.toml` parse,
+`git diff --check`, and browser visual QA (`1440×900`, `980×844` mobile Desktop
+site, `390×844`, plus clickable Defence sector detail flow). Remaining hosted
+action: update `STOCKAGENT_USERNAME` GitHub Actions secret to the 3–32 char
+`[a-z0-9._-]` login username (run `50858223740` connected to PostgreSQL
+cleanly and stopped on username format). See `DESIGN_AND_IMPLEMENTATION.md` and
+`../IMPLEMENTATION_STATUS.md` for details.
 
 ## Current root sources
 

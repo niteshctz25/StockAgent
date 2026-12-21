@@ -302,6 +302,66 @@ def latest_stock_prices(symbols: Iterable[str]) -> dict[str, float]:
     return result
 
 
+def latest_prices_by_exchange(
+    items: Iterable[tuple[str, str]],
+) -> dict[tuple[str, str], float]:
+    """Fetch latest Yahoo Finance prices batched per exchange (NSE .NS / BSE .BO)."""
+    normalized_by_exchange: dict[str, list[str]] = {"NSE": [], "BSE": []}
+    seen: set[tuple[str, str]] = set()
+    for raw_symbol, raw_exchange in items:
+        symbol = str(raw_symbol or "").strip().upper()
+        if not symbol:
+            continue
+        exchange = "BSE" if str(raw_exchange or "NSE").strip().upper() == "BSE" else "NSE"
+        key = (symbol, exchange)
+        if key not in seen:
+            seen.add(key)
+            normalized_by_exchange[exchange].append(symbol)
+
+    prices: dict[tuple[str, str], float] = {}
+    for exchange, symbols in normalized_by_exchange.items():
+        if not symbols:
+            continue
+        symbols.sort()
+        suffix = ".BO" if exchange == "BSE" else ".NS"
+        pending = list(symbols)
+        for period, interval in (("5d", "5m"), ("5d", "1d")):
+            if not pending:
+                break
+            still_missing: list[str] = []
+            for start in range(0, len(pending), 25):
+                batch = pending[start:start + 25]
+                tickers = [f"{symbol}{suffix}" for symbol in batch]
+                try:
+                    frame = yf.download(
+                        tickers,
+                        period=period,
+                        interval=interval,
+                        group_by="ticker",
+                        auto_adjust=True,
+                        progress=False,
+                        threads=True,
+                    )
+                except Exception:
+                    still_missing.extend(batch)
+                    continue
+                if not isinstance(frame, pd.DataFrame) or frame.empty:
+                    still_missing.extend(batch)
+                    continue
+                if not isinstance(frame.columns, pd.MultiIndex) and len(batch) > 1:
+                    still_missing.extend(batch)
+                    continue
+                for symbol in batch:
+                    ticker = f"{symbol}{suffix}"
+                    close = _index_close_series(frame, ticker)
+                    if not close.empty and np.isfinite(close.iloc[-1]) and float(close.iloc[-1]) > 0:
+                        prices[(symbol, exchange)] = round(float(close.iloc[-1]), 2)
+                    else:
+                        still_missing.append(symbol)
+            pending = still_missing
+    return prices
+
+
 def _index_close_series(frame: pd.DataFrame, ticker: str) -> pd.Series:
     if not isinstance(frame, pd.DataFrame):
         return pd.Series(dtype="float64")

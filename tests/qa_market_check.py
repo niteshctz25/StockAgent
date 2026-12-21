@@ -276,6 +276,25 @@ class MarketHelperTests(unittest.TestCase):
         debt_row = ranked.loc[ranked["Code"] == "201"].iloc[0]
         self.assertIn(debt_row["Risk"], {"Low", "Moderate"})
 
+    def test_latest_prices_by_exchange_supports_nse_bse_and_daily_fallback(self):
+        from market_data import latest_prices_by_exchange
+
+        dates = pd.date_range("2026-12-18", periods=2, freq="D")
+
+        def _fake_download(tickers, period, interval, **kwargs):
+            if tickers == ["TCS.NS"] and interval == "5m":
+                return pd.DataFrame({"Close": [3450.0, 3510.25]}, index=dates)
+            if tickers == ["RELIANCE.BO"] and interval == "5m":
+                return pd.DataFrame()  # force daily fallback
+            if tickers == ["RELIANCE.BO"] and interval == "1d":
+                return pd.DataFrame({"Close": [2880.0, 2912.5]}, index=dates)
+            return pd.DataFrame()
+
+        with patch.object(yf, "download", side_effect=_fake_download):
+            prices = latest_prices_by_exchange([("tcs", "NSE"), ("RELIANCE", "BSE")])
+
+        self.assertEqual(prices, {("TCS", "NSE"): 3510.25, ("RELIANCE", "BSE"): 2912.5})
+
 
 if __name__ == "__main__":
     unittest.main()

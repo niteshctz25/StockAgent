@@ -27,10 +27,12 @@ implementation already present, and the known next steps. Keep the root
 > `app_migrations` (`schema.sql`), idempotent virtual-only migration
 > `clear_virtual_history_2026_12_21` and user-scoped
 > `clear_virtual_portfolio(user_id)` (`database.py`), plus a clean empty state
-> card and confirmation popover in `ui/virtual_portfolio.py`. QA passed:
-> 54 unit tests, 120/120 live NSE sector tickers, 26/26 live MFAPI matches,
-> `py_compile`, `config.toml`, `git diff --check`, and browser visual QA
-> (`1440×900`, `980×844`, `390×844`, plus Defence detail flow).
+> card, confirmation popover, and uncached **`Refresh prices`** button
+> (`latest_prices_by_exchange` for NSE/BSE `.NS`/`.BO`, 2-min cache TTL,
+> `Price source` column, UTC→IST timestamp) in `ui/virtual_portfolio.py`. QA
+> passed: 56 unit tests, 120/120 live NSE sector tickers, 26/26 live MFAPI
+> matches, `py_compile`, `config.toml`, `git diff --check`, and browser visual
+> QA (`1440×900`, `980×844`, `390×844`, plus Defence detail flow).
 > Unresolved user action: GitHub Actions run `50858223740` connected to
 > PostgreSQL cleanly and failed only on `STOCKAGENT_USERNAME` secret format
 > (must be the 3–32 char `[a-z0-9._-]` login username).

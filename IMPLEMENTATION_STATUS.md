@@ -11,6 +11,30 @@ This file is the project handoff record. Update it after every implementation se
 The newest dated section is authoritative; older dated sections preserve the
 project state at the time and may be superseded by later implementation.
 
+## 2026-12-21 Virtual Portfolio Refresh prices button & NSE/BSE 2-minute quotes
+
+### Completed
+
+- **Exchange-aware batch price fetcher (`market_data.py`, `ui/data.py`):**
+  - Added `latest_prices_by_exchange(items)` batching Yahoo Finance quotes per exchange (NSE `.NS` and BSE `.BO`), checking `5d/5m` intraday candles first with `5d/1d` fallback for missing symbols and a MultiIndex guard for multi-ticker batches.
+  - Lowered `live_prices` cache TTL from `3600` seconds (1 hour) to `120` seconds (2 minutes).
+  - Added `cached_prices_by_exchange` (`ttl=120`) and uncached `fresh_prices_by_exchange` in `ui/data.py` (never calls global `st.cache_data.clear()`).
+- **Virtual Portfolio Refresh prices button (`ui/virtual_portfolio.py`, `ui/layout.py`):**
+  - Added **`🔄 Refresh prices`** button next to `🗑️ Clear virtual history` at the top of non-empty Virtual Portfolio views. Fetches fresh uncached NSE/BSE prices for active virtual positions only, stores the UTC refresh timestamp in `virtual_fresh_quotes_at`, formats it as IST in the UI caption/notice, and updates KPIs, sell default price, and Holdings table immediately.
+  - Switched all Virtual Portfolio quote lookups to `(symbol, exchange)` keys (so BSE holdings no longer fall back to cost).
+  - Added an explicit **`Price source`** column (`"Yahoo Finance"` vs `"Fallback (cost)"`) to the Holdings tab table.
+  - Cleared `virtual_fresh_quotes`, `virtual_fresh_quotes_at`, and `virtual_price_notice` when virtual history is cleared and on sign-out (`ui/layout.py`).
+
+### QA
+
+- `.venv/bin/python -m unittest tests.qa_market_check tests.qa_dashboard_check tests.qa_database_check tests.qa_portfolio_check` — passed, **56 tests** (added `test_latest_prices_by_exchange_supports_nse_bse_and_daily_fallback` and `test_virtual_portfolio_refresh_button_updates_prices_and_pnl`).
+- `.venv/bin/python -m py_compile *.py ui/*.py tests/*.py` and `git --no-pager diff --check` — passed.
+
+### Unresolved and first next step
+
+- **GitHub Actions `Portfolio refresh` (unchanged):** owner still needs to update `STOCKAGENT_USERNAME` secret in GitHub Settings > Secrets and variables > Actions to their 3–32 char `[a-z0-9._-]` login username.
+- First next step: after Streamlit Cloud redeploys `main`, record a virtual paper buy, click **`🔄 Refresh prices`**, and confirm the IST timestamp, `Price source`, and unrealized P&L update cleanly.
+
 ## 2026-12-21 Clickable sector cards and Top 10 analysis per sector
 
 ### Completed

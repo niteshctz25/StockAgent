@@ -780,6 +780,9 @@ def render_shell() -> str:
                 "screener_scan_details",
                 "portfolio_refresh_notice",
                 "virtual_trade_notice",
+                "virtual_price_notice",
+                "virtual_fresh_quotes",
+                "virtual_fresh_quotes_at",
                 "virtual_last_auto_analysis",
                 "virtual_transactions",
             ):
