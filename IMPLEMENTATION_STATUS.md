@@ -20,17 +20,19 @@ project state at the time and may be superseded by later implementation.
   - `DATABASE_URL` is not configured under **Actions secrets** (only Streamlit Cloud Secrets cannot be read by GitHub Actions).
   - No GitHub Actions **variables** or **environments** are configured.
 - Updated `.github/workflows/portfolio-refresh.yml` to read `STOCKAGENT_USERNAME` from either `vars.STOCKAGENT_USERNAME` or `secrets.STOCKAGENT_USERNAME` and updated its preflight error text accordingly.
+- After the owner added `DATABASE_URL`, manual run `50857654082` passed preflight (`DATABASE_URL: ***`, `STOCKAGENT_USERNAME: ***`) and stopped with `Portfolio refresh stopped (ValueError).` inside `morning_refresh.py`.
+- Updated `morning_refresh.py` to print safe step markers and allowlisted non-secret messages (quoted `DATABASE_URL`, invalid `STOCKAGENT_USERNAME` format, missing account, or missing uploaded Groww statement) without logging any secrets or usernames.
 
 ### QA
 
-- `gh api repos/niteshctz25/StockAgent/actions/secrets --jq '{total_count, secrets: [.secrets[].name]}'` — `total_count: 1`, `["STOCKAGENT_USERNAME"]`.
+- `gh api repos/niteshctz25/StockAgent/actions/secrets --jq '{total_count, secrets: [.secrets[].name]}'` — `total_count: 2`, `["DATABASE_URL", "STOCKAGENT_USERNAME"]`.
 - `gh api repos/niteshctz25/StockAgent/actions/variables --jq '{total_count, variables: [.variables[].name]}'` — `total_count: 0`, `[]`.
-- `gh api repos/niteshctz25/StockAgent/environments --jq '{total_count, environments: [.environments[].name]}'` — `total_count: 0`, `[]`.
-- Workflow YAML parse and `git --no-pager diff --check` verified before push.
+- `gh run view 50857654082 -R niteshctz25/StockAgent --log-failed` — preflight passed; stopped in `morning_refresh.py` with `ValueError`.
+- `.venv/bin/python -m py_compile morning_refresh.py` and `git --no-pager diff --check` verified before push.
 
 ### Unresolved and first next step
 
-- First next step: add `DATABASE_URL` under GitHub repository **Settings → Secrets and variables → Actions → Secrets → Repository secrets** (using the same PostgreSQL connection URL as Streamlit Cloud Secrets), then manually dispatch **Portfolio refresh** from the **Actions** tab. Optionally add `GEMINI_API_KEY` as a repository secret for AI screening.
+- First next step: re-run **Portfolio refresh** manually after pushing the `morning_refresh.py` diagnostics to capture the exact failing step and resolve it.
 
 ## 2026-12-21 Portfolio valuation fix, Top 10 AI screener, live sectors, and auto paper buy
 

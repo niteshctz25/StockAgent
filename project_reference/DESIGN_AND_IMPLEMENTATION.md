@@ -228,7 +228,9 @@ Preserve these architectural constraints:
   `STOCKAGENT_USERNAME` from either `vars.STOCKAGENT_USERNAME` or
   `secrets.STOCKAGENT_USERNAME` after GitHub API inspection showed
   `STOCKAGENT_USERNAME` saved in Secrets and `DATABASE_URL` still absent from
-  repository Actions secrets.
+  repository Actions secrets. After `DATABASE_URL` was added, run `50857654082`
+  passed preflight and exited with `ValueError`; `morning_refresh.py` now emits
+  safe step markers and allowlisted configuration error messages.
 - QA on 2026-12-21:
   `.venv/bin/python -m unittest tests.qa_market_check tests.qa_dashboard_check tests.qa_database_check tests.qa_portfolio_check`
   passed all 47 tests; `py_compile`, `.streamlit/config.toml` TOML parse, and

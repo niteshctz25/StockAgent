@@ -43,9 +43,9 @@ Portfolio auto-analyze & buy at live price (paper-only). Focused QA passed:
 (47 tests), Python compilation, TOML parsing, `git diff --check`, and browser
 inspection of login (`8503`) and synthetic authenticated shell (`8504`).
 No live PostgreSQL import, Gemini request, or scheduled workflow was run in this
-session; GitHub Actions currently has `STOCKAGENT_USERNAME` under Secrets (the
-workflow now accepts either variable or secret) and is still missing the
-`DATABASE_URL` Actions secret. See
+session; both `DATABASE_URL` and `STOCKAGENT_USERNAME` are now saved in GitHub
+Actions Secrets, run `50857654082` passed preflight and stopped with
+`ValueError`, and `morning_refresh.py` now prints safe step-level diagnostics. See
 `DESIGN_AND_IMPLEMENTATION.md` and `../IMPLEMENTATION_STATUS.md` for full
 details and remaining hosted verification steps.
 
