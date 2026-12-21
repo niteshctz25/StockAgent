@@ -229,6 +229,48 @@ class MarketHelperTests(unittest.TestCase):
         self.assertEqual(sectors.iloc[0]["Trend"], "Bullish")
         self.assertEqual(sectors.iloc[1]["Trend"], "Bearish")
 
+    def test_sector_top_5_baskets_cover_12_sectors_with_5_stocks_each(self):
+        from market_data import SECTOR_TOP_5_BASKETS
+
+        expected = {
+            "Energy & Power", "PSU", "Defence", "Banking & Financial Services",
+            "IT & Technology", "Infrastructure", "Railway", "Automobile & EV",
+            "Healthcare & Pharmaceuticals", "FMCG", "Metal & Mining", "Renewable Energy",
+        }
+        self.assertEqual(set(SECTOR_TOP_5_BASKETS.keys()), expected)
+        for name, meta in SECTOR_TOP_5_BASKETS.items():
+            self.assertEqual(len(meta["stocks"]), 5, f"{name} should have 5 stocks")
+
+    def test_format_market_cap_inr_formats_crores_and_lakh_crores(self):
+        from market_data import format_market_cap_inr
+
+        self.assertEqual(format_market_cap_inr(None), "N/A")
+        self.assertEqual(format_market_cap_inr(-5), "N/A")
+        self.assertEqual(format_market_cap_inr(9_094_786_417_332), "₹9.09 L Cr")
+        self.assertEqual(format_market_cap_inr(250_000_000_000), "₹25,000 Cr")
+
+    def test_rank_top_mutual_funds_tags_broad_category_and_risk(self):
+        from market_data import rank_top_mutual_funds
+
+        schemes = pd.DataFrame([
+            {"code": "201", "name": "HDFC Corporate Bond Fund - Direct Plan - Growth"},
+            {"code": "202", "name": "HDFC Balanced Advantage Fund - Direct Plan - Growth"},
+        ])
+        dates = pd.date_range("2023-01-01", periods=1100, freq="D")
+
+        def _fake_nav(code):
+            growth = 1.24 if code == "201" else 1.45
+            return (
+                pd.DataFrame({"date": dates, "nav": np.linspace(100.0, 100.0 * growth, len(dates))}),
+                f"Fund {code}",
+            )
+
+        ranked = rank_top_mutual_funds(schemes, _fake_nav)
+        self.assertEqual(set(ranked["Broad Category"]), {"Debt", "Hybrid"})
+        self.assertTrue((ranked["Expense Ratio"] == "Check AMC / Groww").all())
+        debt_row = ranked.loc[ranked["Code"] == "201"].iloc[0]
+        self.assertIn(debt_row["Risk"], {"Low", "Moderate"})
+
 
 if __name__ == "__main__":
     unittest.main()

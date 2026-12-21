@@ -7,6 +7,30 @@ records the user's design direction, the current application state, the
 implementation already present, and the known next steps. Keep the root
 `IMPLEMENTATION_STATUS.md` synchronized with changes.
 
+> **2026-12-21 Redesign Update (authoritative):** Removed the redundant
+> horizontal floating dock in `ui/layout.py`; added subtle CSS/SVG ambient
+> financial motion graphics (`prefers-reduced-motion` safe), intrinsic
+> `auto-fit` CSS grids fixing right-edge quote clipping, and mobile **Desktop
+> site** mode (`<=1100px` / `980px`) + touch ergonomics. Split
+> `ui/market_intelligence.py` into two independent top-level navy-gradient tab
+> cards (**Stocks** vs **Mutual Funds**): Stocks features Top 10 cards (SVG
+> monogram avatars, live INR market cap via `stock_market_caps()`, KPIs,
+> `@st.dialog` 6-month candlestick chart), 12 Sector-wise Top 5 expandable cards
+> (`SECTOR_TOP_5_BASKETS`, 60 NSE tickers, batched `quick_quote_table()`,
+> `View All →` modal), bounded screener, and live NSE sector trends; Mutual
+> Funds covers 26/26 live-verified Direct Growth schemes (18 Equity + 4 Debt +
+> 4 Hybrid) with broad category filtering, risk badges, honest
+> `"Check AMC / Groww"` expense ratio label, NAV chart dialogs, and MFAPI
+> search. Added `app_migrations` (`schema.sql`), idempotent virtual-only
+> migration `clear_virtual_history_2026_12_21` and user-scoped
+> `clear_virtual_portfolio(user_id)` (`database.py`), plus a clean empty state
+> card and confirmation popover in `ui/virtual_portfolio.py`. QA passed:
+> 53 unit tests, 26/26 live MFAPI matches, `py_compile`, `config.toml`,
+> `git diff --check`, and browser visual QA (`1440×900`, `980×844`, `390×844`).
+> Unresolved user action: GitHub Actions run `50858223740` connected to
+> PostgreSQL cleanly and failed only on `STOCKAGENT_USERNAME` secret format
+> (must be the 3–32 char `[a-z0-9._-]` login username).
+
 ## 1. Product and architecture
 
 StockAgent is a Streamlit/Python/PostgreSQL Indian-market portfolio and

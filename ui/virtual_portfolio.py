@@ -135,53 +135,109 @@ def render_virtual_portfolio(stockagent_db) -> None:
     total_pnl = realized_pnl + unrealized_pnl
     return_pct = total_pnl / invested * 100 if invested else 0.0
 
-    a1, a2, a3, a4 = st.columns(4)
-    a1.metric("Virtual investment", f"₹{invested:,.0f}", border=True)
-    a2.metric("Current value", f"₹{current_value:,.0f}", border=True)
-    a3.metric("Realized P&L", f"₹{realized_pnl:,.0f}", border=True)
-    a4.metric("Unrealized P&L", f"₹{unrealized_pnl:,.0f}", border=True)
-    b1, b2, b3, b4 = st.columns(4)
-    b1.metric("Total P&L", f"₹{total_pnl:,.0f}", f"{return_pct:.2f}%", border=True)
-    b2.metric("Active positions", len(virtual_positions), border=True)
-    closed_positions = len({
-        (tx.get("symbol") or tx.get("stock_symbol", ""), tx["exchange"])
-        for tx in virtual_transactions
-        if tx["transaction_type"] == "SELL"
-    })
-    b3.metric("Closed positions", closed_positions, border=True)
-    b4.metric("Transactions", len(virtual_transactions), border=True)
+    is_empty = (not virtual_positions) and (not virtual_transactions)
 
-    performance_period = st.segmented_control(
-        "Performance period", ["1 Week", "1 Month", "3 Months", "6 Months", "1 Year", "All Time"],
-        default="All Time",
-    )
-    if virtual_transactions:
-        period_days = {"1 Week": 7, "1 Month": 30, "3 Months": 90, "6 Months": 180, "1 Year": 365}
-        transaction_frame = pd.DataFrame(virtual_transactions).copy()
-        parsed_dates = pd.to_datetime(transaction_frame["transaction_date"], errors="coerce")
-        if getattr(parsed_dates.dt, "tz", None) is not None:
-            parsed_dates = parsed_dates.dt.tz_convert("UTC").dt.tz_localize(None)
-        transaction_frame["transaction_date"] = parsed_dates
-        if performance_period != "All Time" and performance_period in period_days:
-            cutoff = pd.Timestamp.now(tz="UTC").tz_localize(None) - pd.Timedelta(
-                days=period_days[performance_period]
-            )
-            transaction_frame = transaction_frame[
-                transaction_frame["transaction_date"].notna()
-                & (transaction_frame["transaction_date"] >= cutoff)
-            ]
-        realized_frame = transaction_frame[
-            transaction_frame["transaction_type"] == "SELL"
-        ].copy()
-        if "realized_pnl" in realized_frame.columns:
-            realized_frame["realized_pnl"] = pd.to_numeric(
-                realized_frame["realized_pnl"], errors="coerce"
-            ).fillna(0)
-            if not realized_frame.empty:
-                chart_frame = realized_frame.sort_values("transaction_date").set_index(
-                    "transaction_date"
-                )[["realized_pnl"]].cumsum()
-                st.line_chart(chart_frame, height=220, width="stretch", alt="Cumulative realized virtual P&L")
+    if is_empty:
+        st.markdown(
+            """
+            <div class="sa-empty-state">
+              <div class="sa-empty-icon">🧪</div>
+              <div class="sa-empty-title">Start Fresh — No Virtual Trades Yet</div>
+              <div class="sa-empty-desc">
+                Your paper-trading history is completely clear. Pick any NSE or BSE stock below to
+                simulate trades at the live fetched price — zero impact on your real Groww holdings.
+              </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    else:
+        hdr_col1, hdr_col2 = st.columns([3.2, 1.3], vertical_alignment="center")
+        with hdr_col1:
+            st.caption("Track simulated paper positions separately from your real portfolio.")
+        with hdr_col2:
+            with st.popover("🗑️ Clear virtual history", width="stretch"):
+                st.write(
+                    "This permanently deletes all your **virtual** positions and transactions. "
+                    "Real Groww holdings, market data, and mutual fund records are never affected."
+                )
+                confirm_clear = st.checkbox(
+                    "Yes, clear all virtual history",
+                    key="confirm_clear_virtual_history",
+                )
+                if st.button(
+                    "Delete virtual history",
+                    key="clear_virtual_history_btn",
+                    type="primary",
+                    disabled=not confirm_clear,
+                    width="stretch",
+                ):
+                    if use_database:
+                        try:
+                            deleted = stockagent_db.clear_virtual_portfolio(st.session_state["user_id"])
+                            st.session_state.virtual_transactions = []
+                            st.session_state.pop("virtual_last_auto_analysis", None)
+                            st.session_state["virtual_trade_notice"] = (
+                                f"Virtual history cleared ({deleted.get('transactions_deleted', 0)} transaction(s), "
+                                f"{deleted.get('positions_deleted', 0)} position(s) removed)."
+                            )
+                            st.rerun()
+                        except Exception:
+                            logging.exception("Could not clear virtual portfolio history")
+                            st.error("Could not clear virtual history. Please try again later.")
+                    else:
+                        st.session_state.virtual_transactions = []
+                        st.session_state.pop("virtual_last_auto_analysis", None)
+                        st.session_state["virtual_trade_notice"] = "Local virtual history cleared."
+                        st.rerun()
+
+        a1, a2, a3, a4 = st.columns(4)
+        a1.metric("Virtual investment", f"₹{invested:,.0f}", border=True)
+        a2.metric("Current value", f"₹{current_value:,.0f}", border=True)
+        a3.metric("Realized P&L", f"₹{realized_pnl:,.0f}", border=True)
+        a4.metric("Unrealized P&L", f"₹{unrealized_pnl:,.0f}", border=True)
+        b1, b2, b3, b4 = st.columns(4)
+        b1.metric("Total P&L", f"₹{total_pnl:,.0f}", f"{return_pct:.2f}%", border=True)
+        b2.metric("Active positions", len(virtual_positions), border=True)
+        closed_positions = len({
+            (tx.get("symbol") or tx.get("stock_symbol", ""), tx["exchange"])
+            for tx in virtual_transactions
+            if tx["transaction_type"] == "SELL"
+        })
+        b3.metric("Closed positions", closed_positions, border=True)
+        b4.metric("Transactions", len(virtual_transactions), border=True)
+
+        performance_period = st.segmented_control(
+            "Performance period", ["1 Week", "1 Month", "3 Months", "6 Months", "1 Year", "All Time"],
+            default="All Time",
+        )
+        if virtual_transactions:
+            period_days = {"1 Week": 7, "1 Month": 30, "3 Months": 90, "6 Months": 180, "1 Year": 365}
+            transaction_frame = pd.DataFrame(virtual_transactions).copy()
+            parsed_dates = pd.to_datetime(transaction_frame["transaction_date"], errors="coerce")
+            if getattr(parsed_dates.dt, "tz", None) is not None:
+                parsed_dates = parsed_dates.dt.tz_convert("UTC").dt.tz_localize(None)
+            transaction_frame["transaction_date"] = parsed_dates
+            if performance_period != "All Time" and performance_period in period_days:
+                cutoff = pd.Timestamp.now(tz="UTC").tz_localize(None) - pd.Timedelta(
+                    days=period_days[performance_period]
+                )
+                transaction_frame = transaction_frame[
+                    transaction_frame["transaction_date"].notna()
+                    & (transaction_frame["transaction_date"] >= cutoff)
+                ]
+            realized_frame = transaction_frame[
+                transaction_frame["transaction_type"] == "SELL"
+            ].copy()
+            if "realized_pnl" in realized_frame.columns:
+                realized_frame["realized_pnl"] = pd.to_numeric(
+                    realized_frame["realized_pnl"], errors="coerce"
+                ).fillna(0)
+                if not realized_frame.empty:
+                    chart_frame = realized_frame.sort_values("transaction_date").set_index(
+                        "transaction_date"
+                    )[["realized_pnl"]].cumsum()
+                    st.line_chart(chart_frame, height=220, width="stretch", alt="Cumulative realized virtual P&L")
 
     buy_tab, sell_tab, holdings_tab, history_tab = st.tabs(["Buy", "Sell", "Holdings", "Transaction history"])
 

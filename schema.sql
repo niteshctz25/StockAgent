@@ -174,3 +174,8 @@ ALTER TABLE user_actions ALTER COLUMN acted_at SET DEFAULT now();
 ALTER TABLE refresh_runs ALTER COLUMN started_at SET DEFAULT now();
 ALTER TABLE virtual_transactions ALTER COLUMN created_at SET DEFAULT now();
 ALTER TABLE virtual_positions ALTER COLUMN updated_at SET DEFAULT now();
+
+CREATE TABLE IF NOT EXISTS app_migrations (
+    migration_key VARCHAR(100) PRIMARY KEY,
+    applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);

@@ -1,15 +1,25 @@
 # StockAgent Complete Design Specification
 
-Last updated: 2026-12-13
+Last updated: 2026-12-21
 
 This document records the visual design and component specification as implemented.
 It is a recovery and maintenance reference. Update it whenever a color, font,
 size, spacing, border, route layout, state, or interaction changes.
 
-Current redesign note (2026-12-13): the authenticated shell uses the sky-blue
-palette, a delayed market quote strip, six primary navigation items, and
-user-specific Groww portfolio summaries. The descriptions below reflect the
-active UI where updated.
+Current redesign note (2026-12-21): the authenticated shell removes the
+redundant horizontal floating dock, keeps the sky-blue palette with subtle
+animated gradient background and drifting SVG financial motifs
+(`prefers-reduced-motion` safe), fixes right-edge clipping via intrinsic
+`repeat(auto-fit, minmax(...))` grids, and adds mobile **Desktop site** mode
+(`<=1100px` / `980px`) and coarse-pointer touch ergonomics. Market Intelligence
+is split into two independent top-level tab cards: **Stocks** (active deep navy
+gradient `#0B1F3A → #153560 → #0284C7`, inactive crisp white) with Top 10
+cards (SVG monogram avatars, market cap, KPIs, `View Details →` dialog) and a
+2-column grid of 12 Sector-wise Top 5 cards; and **Mutual Funds** with
+Equity/Debt/Hybrid filter cards, risk badges, and honest `"Check AMC / Groww"`
+expense ratio labeling. Virtual Portfolio displays a dashed sky-blue empty
+state card (`Start Fresh — No Virtual Trades Yet`) when empty. Framer Motion
+is not used because the stack stays on Streamlit/Python/PostgreSQL.
 
 ## 1. Design direction
 

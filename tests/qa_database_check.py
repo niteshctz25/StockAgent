@@ -307,6 +307,45 @@ class DatabasePersistenceTests(unittest.TestCase):
         self.assertTrue(any("FOR UPDATE" in call[0] for call in buy_conn.calls))
         self.assertTrue(any("FOR UPDATE" in call[0] for call in sell_conn.calls))
 
+    def test_clear_virtual_portfolio_is_user_scoped(self):
+        connection = _Connection()
+        with patch.object(database, "connect", return_value=connection):
+            result = database.clear_virtual_portfolio(self.user_id)
+
+        self.assertEqual(result["transactions_deleted"], 1)
+        self.assertEqual(result["positions_deleted"], 1)
+        sql_text = "\n".join(call[0] for call in connection.calls)
+        self.assertIn("DELETE FROM virtual_transactions WHERE user_id = %s::uuid", sql_text)
+        self.assertIn("DELETE FROM virtual_positions WHERE user_id = %s::uuid", sql_text)
+        self.assertNotIn("portfolio_imports", sql_text)
+        self.assertNotIn("watchlist", sql_text)
+        self.assertTrue(connection.committed)
+
+    def test_one_time_migration_clears_virtual_only_and_is_idempotent(self):
+        class _MigrationConn(_Connection):
+            def __init__(self, applied=False):
+                super().__init__()
+                self.applied = applied
+
+            def execute(self, query, params=()):
+                self.calls.append((query, params))
+                if "SELECT 1 FROM app_migrations" in query:
+                    return _Result((1,) if self.applied else None)
+                return _Result()
+
+        first_conn = _MigrationConn(applied=False)
+        database._apply_one_time_migrations(first_conn)
+        first_sql = "\n".join(c[0] for c in first_conn.calls)
+        self.assertIn("DELETE FROM virtual_transactions", first_sql)
+        self.assertIn("DELETE FROM virtual_positions", first_sql)
+        self.assertIn("INSERT INTO app_migrations", first_sql)
+        self.assertNotIn("portfolio_imports", first_sql)
+
+        second_conn = _MigrationConn(applied=True)
+        database._apply_one_time_migrations(second_conn)
+        second_sql = "\n".join(c[0] for c in second_conn.calls)
+        self.assertNotIn("DELETE FROM virtual_transactions", second_sql)
+
 
 if __name__ == "__main__":
     unittest.main()

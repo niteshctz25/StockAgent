@@ -205,13 +205,24 @@ class DashboardPerformanceTests(unittest.TestCase):
                 app.selectbox(key="screener_scan_size").options,
                 ["50", "100", "200"],
             )
+            # Mutual fund search must not be mixed onto the Stocks tab
+            self.assertFalse(any(t.key == "mf_search_query" for t in app.text_input))
             self.assertEqual(analysis.call_count, 0)
+
+            # Switch to independent Mutual Funds tab
+            app.button(key="mi_tab_funds").click().run(timeout=30)
+            self.assertFalse(app.exception, app.exception)
+            self.assertEqual(app.session_state["mi_active_tab"], "Mutual Funds")
+            self.assertFalse(any(s.key == "screener_scan_size" for s in app.selectbox))
 
             app.text_input(key="mf_search_query").set_value("QA Equity").run(timeout=30)
             app.button(key="mf_show_nav").click().run(timeout=30)
             self.assertFalse(app.exception, app.exception)
             self.assertTrue(any(m.label == "1Y return" and m.value == "+15.00%" for m in app.metric))
 
+            # Switch back to Stocks tab and verify bounded manual scan
+            app.button(key="mi_tab_stocks").click().run(timeout=30)
+            self.assertFalse(app.exception, app.exception)
             app.text_input(key="screener_search").set_value("QAONLY123").run(timeout=30)
             app.button(key="screener_scan_button").click().run(timeout=30)
             self.assertFalse(app.exception, app.exception)
@@ -305,7 +316,7 @@ class DashboardPerformanceTests(unittest.TestCase):
         self.assertEqual(app.session_state["full_name"], "Updated Investor")
         self.assertEqual(app.session_state["risk_profile"], "AGGRESSIVE")
 
-    def test_floating_dock_and_quick_actions_route_properly(self):
+    def test_sidebar_nav_and_quick_actions_route_without_redundant_dock(self):
         stub_database = types.ModuleType("database")
         stub_database.database_url = lambda: "postgresql://test"
         stub_database.init_database = lambda: None
@@ -331,13 +342,66 @@ class DashboardPerformanceTests(unittest.TestCase):
             app.run(timeout=30)
 
             self.assertFalse(app.exception, app.exception)
+            self.assertFalse(any(btn.key == "dock_Watchlist" for btn in app.button))
             app.button(key="dash_qa_virtual").click().run(timeout=30)
             self.assertFalse(app.exception, app.exception)
             self.assertEqual(app.session_state["active_nav"], "Virtual Portfolio")
 
-            app.button(key="dock_Watchlist").click().run(timeout=30)
+            app.button(key="nav_Watchlist").click().run(timeout=30)
             self.assertFalse(app.exception, app.exception)
             self.assertEqual(app.session_state["active_nav"], "Watchlist")
+
+    def test_virtual_portfolio_empty_state_and_clear_history(self):
+        stub_database = types.ModuleType("database")
+        stub_database.database_url = lambda: "postgresql://test"
+        stub_database.init_database = lambda: None
+        stub_database.get_user_profile = lambda user_id: {
+            "username": "qa",
+            "full_name": "QA User",
+            "risk_profile": "MODERATE",
+        }
+        stub_database.get_virtual_positions = lambda user_id: []
+        stub_database.get_virtual_transactions = lambda user_id: []
+        stub_database.clear_virtual_portfolio = Mock(
+            return_value={"transactions_deleted": 2, "positions_deleted": 1}
+        )
+
+        with (
+            patch.dict(sys.modules, {"database": stub_database}),
+            patch.object(market_data.yf, "download", return_value=pd.DataFrame()),
+        ):
+            app = AppTest.from_file(
+                str(Path(__file__).resolve().parents[1] / "dashboard.py")
+            )
+            app.session_state["user_id"] = str(uuid.uuid4())
+            app.session_state["active_nav"] = "Virtual Portfolio"
+            app.run(timeout=30)
+
+            self.assertFalse(app.exception, app.exception)
+            self.assertTrue(
+                any("Start Fresh" in block.value for block in app.markdown)
+            )
+            # No zero-clutter KPI metrics shown when empty
+            self.assertEqual(len(app.metric), 0)
+
+            # Populate one virtual trade and confirm Clear button calls DB helper
+            stub_database.get_virtual_positions = lambda user_id: [{
+                "symbol": "TCS", "stock_name": "TCS", "exchange": "NSE",
+                "remaining_quantity": 2.0, "cost_basis": 6800.0,
+            }]
+            stub_database.get_virtual_transactions = lambda user_id: [{
+                "symbol": "TCS", "stock_name": "TCS", "exchange": "NSE",
+                "transaction_type": "BUY", "transaction_date": "2026-12-20",
+                "quantity": 2.0, "price": 3400.0, "brokerage": 0.0, "other_charges": 0.0,
+                "notes": "seed", "realized_pnl": None, "created_at": "2026-12-20T03:00:00Z",
+            }]
+            app.run(timeout=30)
+            self.assertFalse(app.exception, app.exception)
+            app.checkbox(key="confirm_clear_virtual_history").check().run(timeout=30)
+            app.button(key="clear_virtual_history_btn").click().run(timeout=30)
+
+        self.assertFalse(app.exception, app.exception)
+        stub_database.clear_virtual_portfolio.assert_called_once()
 
     def test_virtual_auto_buy_fetches_live_price_and_records_paper_trade(self):
         stub_database = types.ModuleType("database")

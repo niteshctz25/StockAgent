@@ -408,7 +408,167 @@ _SECTOR_INDICES = {
     "NIFTY PSU Bank": "^CNXPSUBANK",
 }
 
+SECTOR_TOP_5_BASKETS: dict[str, dict[str, Any]] = {
+    "Energy & Power": {
+        "icon": "bolt",
+        "accent": "#F59E0B",
+        "bg": "#FFFBEB",
+        "stocks": [
+            ("NTPC", "NTPC Limited", "Leading thermal & expanding renewables capacity"),
+            ("POWERGRID", "Power Grid Corporation", "Core national transmission utility with steady cash flows"),
+            ("TATAPOWER", "Tata Power Company", "Integrated utility scaling solar & EV charging"),
+            ("ADANIPOWER", "Adani Power Limited", "Large private thermal power generator"),
+            ("JSWENERGY", "JSW Energy Limited", "Diversified power producer pivoting to green energy"),
+        ],
+    },
+    "PSU": {
+        "icon": "account_balance",
+        "accent": "#0284C7",
+        "bg": "#F0F9FF",
+        "stocks": [
+            ("SBIN", "State Bank of India", "India's largest public-sector lender"),
+            ("COALINDIA", "Coal India Limited", "Domestic fuel supplier with strong dividend history"),
+            ("ONGC", "Oil & Natural Gas Corp", "Major upstream energy producer"),
+            ("BPCL", "Bharat Petroleum Corp", "Large refining and marketing PSU"),
+            ("BHEL", "Bharat Heavy Electricals", "Heavy engineering & power equipment order book"),
+        ],
+    },
+    "Defence": {
+        "icon": "shield",
+        "accent": "#4F46E5",
+        "bg": "#EEF2FF",
+        "stocks": [
+            ("HAL", "Hindustan Aeronautics", "Aerospace & defence aircraft manufacturer"),
+            ("BEL", "Bharat Electronics", "Defence electronics, radar & avionics leader"),
+            ("MAZDOCK", "Mazagon Dock Shipbuilders", "Submarine & naval warship builder"),
+            ("COCHINSHIP", "Cochin Shipyard Limited", "Naval defence shipbuilding & repair"),
+            ("BDL", "Bharat Dynamics Limited", "Guided missile systems manufacturer"),
+        ],
+    },
+    "Banking & Financial Services": {
+        "icon": "payments",
+        "accent": "#0EA5E9",
+        "bg": "#F0F9FF",
+        "stocks": [
+            ("HDFCBANK", "HDFC Bank Limited", "Largest private bank with diversified loan book"),
+            ("ICICIBANK", "ICICI Bank Limited", "Strong retail & corporate banking franchise"),
+            ("KOTAKBANK", "Kotak Mahindra Bank", "Well-capitalized private banking & wealth group"),
+            ("AXISBANK", "Axis Bank Limited", "Large retail & digital banking network"),
+            ("BAJFINANCE", "Bajaj Finance Limited", "Leading consumer NBFC & digital lender"),
+        ],
+    },
+    "IT & Technology": {
+        "icon": "memory",
+        "accent": "#2563EB",
+        "bg": "#EFF6FF",
+        "stocks": [
+            ("TCS", "Tata Consultancy Services", "Global IT services bellwether with strong margins"),
+            ("INFY", "Infosys Limited", "Enterprise digital & cloud transformation leader"),
+            ("HCLTECH", "HCL Technologies", "Strong ER&D, cloud & software services mix"),
+            ("WIPRO", "Wipro Limited", "Global consulting & IT modernization provider"),
+            ("TECHM", "Tech Mahindra Limited", "Telecom & enterprise IT services specialist"),
+        ],
+    },
+    "Infrastructure": {
+        "icon": "domain",
+        "accent": "#0891B2",
+        "bg": "#ECFEFF",
+        "stocks": [
+            ("LT", "Larsen & Toubro", "Premier EPC, infrastructure & engineering conglomerate"),
+            ("ADANIPORTS", "Adani Ports & SEZ", "Largest private ports & logistics operator"),
+            ("IRB", "IRB Infrastructure", "Major highway developer & BOT/HAM operator"),
+            ("NCC", "NCC Limited", "Diversified buildings, roads & water EPC contractor"),
+            ("GMRAIRPORT", "GMR Airports Limited", "Leading private airport infrastructure operator"),
+        ],
+    },
+    "Railway": {
+        "icon": "train",
+        "accent": "#7C3AED",
+        "bg": "#F5F3FF",
+        "stocks": [
+            ("IRCTC", "IRCTC Limited", "Ticketing, catering & tourism monopoly platform"),
+            ("IRFC", "Indian Railway Finance", "Dedicated financing arm for Indian Railways"),
+            ("RVNL", "Rail Vikas Nigam", "Key rail track & electrification execution PSU"),
+            ("CONCOR", "Container Corp of India", "Intermodal rail freight & logistics leader"),
+            ("RAILTEL", "RailTel Corporation", "Railways broadband & telecom infrastructure PSU"),
+        ],
+    },
+    "Automobile & EV": {
+        "icon": "directions_car",
+        "accent": "#E11D48",
+        "bg": "#FFF1F2",
+        "stocks": [
+            ("MARUTI", "Maruti Suzuki India", "Market leader in passenger vehicles"),
+            ("M&M", "Mahindra & Mahindra", "Strong SUV, tractor & growing EV portfolio"),
+            ("BAJAJ-AUTO", "Bajaj Auto Limited", "Leading 2W/3W exporter & Chetak EV maker"),
+            ("EICHERMOT", "Eicher Motors Limited", "Royal Enfield & commercial vehicles franchise"),
+            ("OLECTRA", "Olectra Greentech", "Electric bus & green mobility manufacturer"),
+        ],
+    },
+    "Healthcare & Pharmaceuticals": {
+        "icon": "medical_services",
+        "accent": "#059669",
+        "bg": "#ECFDF5",
+        "stocks": [
+            ("SUNPHARMA", "Sun Pharmaceutical", "India's largest specialty & generics pharma"),
+            ("CIPLA", "Cipla Limited", "Strong respiratory & domestic formulation mix"),
+            ("DRREDDY", "Dr. Reddy's Labs", "Global generics & complex injectables player"),
+            ("DIVISLAB", "Divi's Laboratories", "Leading API & custom synthesis exporter"),
+            ("APOLLOHOSP", "Apollo Hospitals", "Premier hospital chain & digital health network"),
+        ],
+    },
+    "FMCG": {
+        "icon": "shopping_basket",
+        "accent": "#D97706",
+        "bg": "#FFFBEB",
+        "stocks": [
+            ("HINDUNILVR", "Hindustan Unilever", "Wide rural & urban household brands reach"),
+            ("ITC", "ITC Limited", "Diversified FMCG, hotels, paper & cash flows"),
+            ("NESTLEIND", "Nestlé India Limited", "High-margin packaged foods & nutrition leader"),
+            ("BRITANNIA", "Britannia Industries", "Iconic bakery & dairy FMCG franchise"),
+            ("TATACONSUM", "Tata Consumer Products", "Tea, coffee, salt & fast-growing foods brand"),
+        ],
+    },
+    "Metal & Mining": {
+        "icon": "hardware",
+        "accent": "#475569",
+        "bg": "#F8FAFC",
+        "stocks": [
+            ("TATASTEEL", "Tata Steel Limited", "Integrated domestic & European steelmaker"),
+            ("JSWSTEEL", "JSW Steel Limited", "Largest Indian steel producer by capacity"),
+            ("HINDALCO", "Hindalco Industries", "Global aluminium & copper producer (Novelis)"),
+            ("VEDL", "Vedanta Limited", "Diversified metals, zinc & oil/gas resources"),
+            ("NMDC", "NMDC Limited", "India's largest iron ore mining PSU"),
+        ],
+    },
+    "Renewable Energy": {
+        "icon": "eco",
+        "accent": "#16A34A",
+        "bg": "#F0FDF4",
+        "stocks": [
+            ("ADANIGREEN", "Adani Green Energy", "Large utility-scale solar & wind developer"),
+            ("SUZLON", "Suzlon Energy Limited", "Leading domestic wind turbine OEM"),
+            ("INOXWIND", "Inox Wind Limited", "Integrated wind energy solutions provider"),
+            ("NHPC", "NHPC Limited", "Hydropower & expanding solar generation PSU"),
+            ("SJVN", "SJVN Limited", "Hydro, solar & wind green power PSU"),
+        ],
+    },
+}
+
+SYMBOL_TO_SECTOR: dict[str, str] = {
+    sym: sector_name
+    for sector_name, meta in SECTOR_TOP_5_BASKETS.items()
+    for sym, _, _ in meta["stocks"]
+}
+
+COMPANY_DISPLAY_NAMES: dict[str, str] = {
+    sym: company_name
+    for meta in SECTOR_TOP_5_BASKETS.values()
+    for sym, company_name, _ in meta["stocks"]
+}
+
 CURATED_MUTUAL_FUND_TARGETS = (
+    # Equity funds
     ("Parag Parikh Flexi Cap Fund", "Flexi Cap"),
     ("HDFC Flexi Cap Fund", "Flexi Cap"),
     ("Quant Flexi Cap Fund", "Flexi Cap"),
@@ -427,19 +587,130 @@ CURATED_MUTUAL_FUND_TARGETS = (
     ("HDFC Nifty 50 Index Fund", "Index"),
     ("Axis Large Cap Fund", "Large Cap"),
     ("DSP Midcap Fund", "Mid Cap"),
+    # Debt funds
+    ("HDFC Corporate Bond Fund", "Corporate Bond"),
+    ("ICICI Prudential Corporate Bond Fund", "Corporate Bond"),
+    ("SBI Gilt Fund", "Gilt"),
+    ("Nippon India Liquid Fund", "Liquid"),
+    # Hybrid funds
+    ("HDFC Balanced Advantage Fund", "Balanced Advantage"),
+    ("Mirae Asset Aggressive Hybrid Fund", "Aggressive Hybrid"),
+    ("Parag Parikh Conservative Hybrid Fund", "Conservative Hybrid"),
+    ("SBI Equity Savings Fund", "Equity Savings"),
 )
 
+_MF_BROAD_GROUP = {
+    "Flexi Cap": "Equity",
+    "Mid Cap": "Equity",
+    "Small Cap": "Equity",
+    "Large Cap": "Equity",
+    "Large & Mid Cap": "Equity",
+    "Contra": "Equity",
+    "Index": "Equity",
+    "Corporate Bond": "Debt",
+    "Gilt": "Debt",
+    "Liquid": "Debt",
+    "Balanced Advantage": "Hybrid",
+    "Aggressive Hybrid": "Hybrid",
+    "Conservative Hybrid": "Hybrid",
+    "Equity Savings": "Hybrid",
+}
 
-def enrich_stock_recommendations(frame: pd.DataFrame) -> pd.DataFrame:
+
+def format_market_cap_inr(value: float | None) -> str:
+    """Format an INR market cap into readable Cr / L Cr notation."""
+    if value is None:
+        return "N/A"
+    try:
+        numeric = float(value)
+    except (TypeError, ValueError):
+        return "N/A"
+    if not np.isfinite(numeric) or numeric <= 0:
+        return "N/A"
+    crores = numeric / 1e7
+    if crores >= 1e5:
+        return f"₹{crores / 1e5:,.2f} L Cr"
+    if crores >= 1:
+        return f"₹{crores:,.0f} Cr"
+    return f"₹{numeric:,.0f}"
+
+
+def stock_market_caps(symbols: Iterable[str]) -> dict[str, float | None]:
+    """Fetch INR market cap per NSE symbol via Yahoo Finance fast_info."""
+    normalized = tuple(sorted({str(s).strip().upper() for s in symbols if str(s).strip()}))
+    caps: dict[str, float | None] = {}
+    for symbol in normalized:
+        try:
+            ticker = yf.Ticker(f"{symbol}.NS")
+            fast_info = getattr(ticker, "fast_info", None)
+            cap = None
+            if fast_info is not None:
+                if hasattr(fast_info, "get"):
+                    cap = fast_info.get("market_cap") or fast_info.get("marketCap")
+                if cap is None:
+                    cap = getattr(fast_info, "market_cap", None)
+            cap_val = float(cap) if cap is not None else None
+            caps[symbol] = cap_val if (cap_val is not None and np.isfinite(cap_val) and cap_val > 0) else None
+        except Exception:
+            caps[symbol] = None
+    return caps
+
+
+def quick_quote_table(symbols: Iterable[str]) -> dict[str, dict[str, float | str | None]]:
+    """Fetch latest daily close, 1D % change, and data date for NSE symbols in batches."""
+    normalized = tuple(sorted({str(s).strip().upper() for s in symbols if str(s).strip()}))
+    quotes: dict[str, dict[str, float | str | None]] = {}
+    if not normalized:
+        return quotes
+    batch_size = 30
+    for start in range(0, len(normalized), batch_size):
+        batch = normalized[start:start + batch_size]
+        try:
+            frame = yf.download(
+                [f"{symbol}.NS" for symbol in batch],
+                period="5d",
+                interval="1d",
+                group_by="ticker",
+                auto_adjust=True,
+                progress=False,
+                threads=True,
+            )
+        except Exception:
+            continue
+        if not isinstance(frame, pd.DataFrame) or frame.empty:
+            continue
+        for symbol in batch:
+            close = close_series(frame, symbol)
+            if close.empty or not np.isfinite(close.iloc[-1]):
+                continue
+            price = float(close.iloc[-1])
+            change_pct = None
+            if len(close) >= 2 and float(close.iloc[-2]) != 0:
+                change_pct = float((price / float(close.iloc[-2]) - 1) * 100)
+            quotes[symbol] = {
+                "price": price,
+                "change_pct": change_pct,
+                "as_of": str(close.index[-1].date()),
+            }
+    return quotes
+
+
+def enrich_stock_recommendations(
+    frame: pd.DataFrame,
+    market_caps: dict[str, float | None] | None = None,
+) -> pd.DataFrame:
     """Compute explainable multi-factor targets, stop-loss, hold days, confidence, and rationale."""
     if frame is None or frame.empty:
         return pd.DataFrame()
 
+    cap_lookup = {str(k).upper(): v for k, v in (market_caps or {}).items()}
     enriched_rows: list[dict[str, Any]] = []
     for record in frame.to_dict(orient="records"):
         price = float(record.get("price") or 0.0)
         if not np.isfinite(price) or price <= 0:
             continue
+        sym_key = str(record.get("symbol") or "").strip().upper()
+        cap_value = cap_lookup.get(sym_key, record.get("market_cap"))
 
         ma20 = float(record.get("ma20") or price)
         ma50 = float(record.get("ma50") or price)
@@ -541,6 +812,10 @@ def enrich_stock_recommendations(frame: pd.DataFrame) -> pd.DataFrame:
 
         enriched_rows.append({
             **record,
+            "company_name": COMPANY_DISPLAY_NAMES.get(sym_key, sym_key),
+            "sector": SYMBOL_TO_SECTOR.get(sym_key, "Diversified"),
+            "market_cap": cap_value,
+            "market_cap_display": format_market_cap_inr(cap_value),
             "score": base_score,
             "confidence_pct": round(confidence_pct, 1),
             "signal": signal,
@@ -636,7 +911,23 @@ def match_direct_growth_scheme(schemes: pd.DataFrame, target_name: str) -> tuple
     return candidates[0][1], candidates[0][2]
 
 
-def rank_top_mutual_funds(schemes: pd.DataFrame, nav_fetcher) -> pd.DataFrame:
+def _mf_risk_level(broad_category: str, category: str, vol_pct: float) -> str:
+    if broad_category == "Debt":
+        return "Low" if category == "Liquid" or vol_pct < 2.0 else "Moderate"
+    if broad_category == "Hybrid":
+        if category in {"Conservative Hybrid", "Equity Savings"} or vol_pct < 8.0:
+            return "Moderate"
+        return "Moderate-High"
+    if category in {"Small Cap", "Mid Cap"} or vol_pct >= 18.0:
+        return "High"
+    return "Moderate-High"
+
+
+def rank_top_mutual_funds(
+    schemes: pd.DataFrame,
+    nav_fetcher,
+    limit: int | None = None,
+) -> pd.DataFrame:
     """Score and rank curated Direct Growth mutual funds using real MFAPI NAV history."""
     rows: list[dict[str, Any]] = []
     seen_codes: set[str] = set()
@@ -683,52 +974,80 @@ def rank_top_mutual_funds(schemes: pd.DataFrame, nav_fetcher) -> pd.DataFrame:
         vol_pct = float(daily_ret.std() * np.sqrt(252) * 100) if not daily_ret.empty else 15.0
         rolling_window = nav_data["nav"].tail(252)
         drawdown = float(((rolling_window / rolling_window.cummax()) - 1).min() * 100) if not rolling_window.empty else 0.0
+        broad_category = _MF_BROAD_GROUP.get(category, "Equity")
+        risk_level = _mf_risk_level(broad_category, category, vol_pct)
 
-        # Risk-adjusted multi-factor score (0..95)
+        # Risk-adjusted multi-factor score (0..95) tailored by broad category
         score = 35.0
         reasons: list[str] = []
         if ret_1y is not None:
-            score += max(-15.0, min(20.0, ret_1y * 0.7))
+            weight_1y = 1.6 if broad_category == "Debt" else 0.7
+            score += max(-15.0, min(20.0, ret_1y * weight_1y))
             reasons.append(f"1Y {ret_1y:+.1f}%")
         if cagr_3y is not None:
-            score += max(-10.0, min(20.0, cagr_3y * 0.85))
+            weight_3y = 1.8 if broad_category == "Debt" else 0.85
+            score += max(-10.0, min(20.0, cagr_3y * weight_3y))
             reasons.append(f"3Y CAGR {cagr_3y:+.1f}%")
         if ret_6m is not None and ret_6m > 0:
-            score += min(10.0, ret_6m * 0.45)
-        if vol_pct < 18:
-            score += 8
-            reasons.append(f"Controlled vol ({vol_pct:.1f}%)")
-        elif vol_pct > 25:
-            score -= 5
-        if drawdown > -12:
-            score += 5
-            reasons.append(f"1Y max DD {drawdown:.1f}%")
+            score += min(10.0, ret_6m * (0.9 if broad_category == "Debt" else 0.45))
+        if broad_category == "Debt":
+            if vol_pct < 3.5:
+                score += 10
+                reasons.append(f"Low vol ({vol_pct:.1f}%)")
+            if drawdown > -3:
+                score += 7
+                reasons.append(f"1Y max DD {drawdown:.1f}%")
+        else:
+            if vol_pct < 18:
+                score += 8
+                reasons.append(f"Controlled vol ({vol_pct:.1f}%)")
+            elif vol_pct > 25:
+                score -= 5
+            if drawdown > -12:
+                score += 5
+                reasons.append(f"1Y max DD {drawdown:.1f}%")
         confidence_pct = round(max(15.0, min(95.0, score)), 1)
 
-        # Conservative blended annual projection capped for sanity
+        # Conservative blended annual projection capped by asset class
         hist_annual = (
             (cagr_3y * 0.6 + (ret_1y if ret_1y is not None else cagr_3y) * 0.4)
             if cagr_3y is not None
-            else (ret_1y if ret_1y is not None else 10.0)
+            else (ret_1y if ret_1y is not None else (6.5 if broad_category == "Debt" else 10.0))
         )
-        est_1y_pct = round(max(6.0, min(24.0, hist_annual * 0.75)), 2)
+        if broad_category == "Debt":
+            est_1y_pct = round(max(4.5, min(9.5, hist_annual * 0.9)), 2)
+            review_dd = max(2.0, min(6.0, abs(drawdown) * 1.2 + 1.0))
+        elif broad_category == "Hybrid":
+            est_1y_pct = round(max(5.5, min(16.0, hist_annual * 0.8)), 2)
+            review_dd = max(5.0, min(12.0, abs(drawdown) * 0.85))
+        else:
+            est_1y_pct = round(max(6.0, min(24.0, hist_annual * 0.75)), 2)
+            review_dd = max(8.0, min(18.0, abs(drawdown) * 0.8))
+
         target_1y_nav = round(latest_nav * (1.0 + est_1y_pct / 100.0), 2)
-        review_nav = round(latest_nav * (1.0 - max(8.0, min(18.0, abs(drawdown) * 0.8)) / 100.0), 2)
+        review_nav = round(latest_nav * (1.0 - review_dd / 100.0), 2)
         hold_horizon = (
-            "5+ years (SIP)" if category in {"Small Cap", "Mid Cap"}
-            else "3–5 years (SIP)" if category in {"Flexi Cap", "Large & Mid Cap", "Contra"}
+            "1–12 months" if category == "Liquid"
+            else "1–3 years" if broad_category == "Debt"
+            else "2–3 years" if category in {"Conservative Hybrid", "Equity Savings"}
+            else "3–5 years (SIP)" if broad_category == "Hybrid" or category in {"Flexi Cap", "Large & Mid Cap", "Contra"}
+            else "5+ years (SIP)" if category in {"Small Cap", "Mid Cap"}
             else "3+ years"
         )
 
         rows.append({
             "Scheme": official_name,
             "Code": code,
+            "Broad Category": broad_category,
             "Category": category,
+            "Risk": risk_level,
+            "Expense Ratio": "Check AMC / Groww",
             "NAV (₹)": round(latest_nav, 2),
             "Target 1Y (₹)": target_1y_nav,
             "Review Stop (₹)": review_nav,
             "Est. 1Y %": est_1y_pct,
             "1M %": round(ret_1m, 2) if ret_1m is not None else None,
+            "3M %": round(ret_3m, 2) if ret_3m is not None else None,
             "6M %": round(ret_6m, 2) if ret_6m is not None else None,
             "1Y %": round(ret_1y, 2) if ret_1y is not None else None,
             "3Y CAGR %": round(cagr_3y, 2) if cagr_3y is not None else None,
@@ -746,6 +1065,8 @@ def rank_top_mutual_funds(schemes: pd.DataFrame, nav_fetcher) -> pd.DataFrame:
             ["Confidence %", "3Y CAGR %", "1Y %"],
             ascending=[False, False, False],
             na_position="last",
-        ).head(10).reset_index(drop=True)
+        ).reset_index(drop=True)
+        if limit is not None:
+            result = result.head(int(limit)).reset_index(drop=True)
         result.insert(0, "Rank", range(1, len(result) + 1))
     return result

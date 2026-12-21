@@ -19,35 +19,28 @@ architecture, security, QA, or known gaps change. Update the design sections
 when the UI/design changes, and keep this index current when the backup contents
 change.
 
-Latest handoff (2026-12-21): live site URL
-`https://stockagent-commandcentre.streamlit.app/` added to `../README.md` and
-GitHub repository metadata. Fixed the Market Intelligence MFAPI crash (search +
-NAV history + 1M/3M/6M/1Y returns), login headline contrast & disabled button
-state, Settings profile persistence (`database.update_user_profile`), Watchlist
-add/update/remove controls + batched quotes + IST timestamps, virtual portfolio
-batched quotes/reruns/row locks, cached startup schema initialization,
-single-pass Groww parsing, and cross-platform `tests/qa_browser_check.py`.
-Added an interactive floating UI (glass top bar, ambient pulsing hero, floating
-quote cards with accent strips, sticky Material-icon quick-action dock,
-equal-height KPI cards, Dashboard quick actions, and reduced-motion support).
-Removed stray duplicate `../_.gitignore`. Fixed portfolio P&L corruption by
-removing single-word symbol guessing (e.g. `"Reliance Power Ltd"` → `RELIANCE`,
-`"Indian Oil Corporation Ltd"` → `OIL`), making ISIN authoritative and
-self-healing on refresh, tightening MFAPI plan/option matching, skipping
-mutual-fund summary rows, and allowing re-upload recovery when
-`refreshed_at IS NOT NULL`. Added Top 10 multi-factor/AI stocks (with target,
-stop-loss, upside %, hold days, confidence %, rationale), Top 10 Direct Growth
-mutual funds (18/18 live MFAPI match), live NSE sector trends, and Virtual
-Portfolio auto-analyze & buy at live price (paper-only). Focused QA passed:
-`.venv/bin/python -m unittest tests.qa_market_check tests.qa_dashboard_check tests.qa_database_check tests.qa_portfolio_check`
-(47 tests), Python compilation, TOML parsing, `git diff --check`, and browser
-inspection of login (`8503`) and synthetic authenticated shell (`8504`).
-No live PostgreSQL import, Gemini request, or scheduled workflow was run in this
-session; both `DATABASE_URL` and `STOCKAGENT_USERNAME` are now saved in GitHub
-Actions Secrets, run `50857654082` passed preflight and stopped with
-`ValueError`, and `morning_refresh.py` now prints safe step-level diagnostics. See
-`DESIGN_AND_IMPLEMENTATION.md` and `../IMPLEMENTATION_STATUS.md` for full
-details and remaining hosted verification steps.
+Latest handoff (2026-12-21): completed the investment dashboard redesign on top
+of the existing Streamlit/Python/PostgreSQL stack (Framer Motion omitted per
+stack constraint). Removed the redundant horizontal floating dock, fixed
+right-edge quote clipping with intrinsic `auto-fit` CSS grids, added subtle
+CSS/SVG ambient financial motion graphics (`prefers-reduced-motion` safe), and
+added mobile **Desktop site** mode (`980px`) and touch ergonomics. Split Market
+Intelligence into two completely independent tab cards: **Stocks** (Top 10 cards
+with SVG monograms, live INR market caps, KPIs, and `@st.dialog` 6-month
+candlestick modals; 12 Sector-wise Top 5 expandable cards with batched
+`quick_quote_table()`; bounded screener; NSE sector trends) and **Mutual Funds**
+(26/26 live-verified Direct Growth schemes across Equity/Debt/Hybrid, risk
+badges, `"Check AMC / Groww"` expense ratio label, NAV dialogs, and MFAPI
+search). Added `app_migrations` + one-time idempotent virtual-only history clear
+migration (`clear_virtual_history_2026_12_21`), user-scoped
+`clear_virtual_portfolio()`, and a clean empty state card in
+`../ui/virtual_portfolio.py`. QA passed: 53 unit tests, 26/26 live MFAPI
+matches, `py_compile`, `config.toml` parse, `git diff --check`, and browser
+visual QA at `1440×900`, `980×844` (mobile Desktop site), and `390×844`.
+Remaining hosted action: update `STOCKAGENT_USERNAME` GitHub Actions secret to
+the 3–32 char `[a-z0-9._-]` login username (run `50858223740` connected to
+PostgreSQL cleanly and stopped on username format). See
+`DESIGN_AND_IMPLEMENTATION.md` and `../IMPLEMENTATION_STATUS.md` for details.
 
 ## Current root sources
 

@@ -138,12 +138,31 @@ def connect(autocommit: bool = True) -> Iterator[Any]:
                 yield conn
 
 
+def _apply_one_time_migrations(conn) -> None:
+    migration_key = "clear_virtual_history_2026_12_21"
+    already_applied = conn.execute(
+        "SELECT 1 FROM app_migrations WHERE migration_key = %s",
+        (migration_key,),
+    ).fetchone()
+    if already_applied:
+        return
+    # Only clear paper-trading history; never touch real holdings, market data, or analysis.
+    conn.execute("DELETE FROM virtual_transactions")
+    conn.execute("DELETE FROM virtual_positions")
+    conn.execute(
+        "INSERT INTO app_migrations (migration_key) VALUES (%s) ON CONFLICT DO NOTHING",
+        (migration_key,),
+    )
+
+
 def init_database() -> None:
     if not database_url():
         return
     schema = (Path(__file__).with_name("schema.sql")).read_text(encoding="utf-8")
     with connect() as conn:
         conn.execute(schema)
+    with connect(autocommit=False) as conn:
+        _apply_one_time_migrations(conn)
     default_username = os.getenv("APP_USERNAME", "").strip()
     default_password = os.getenv("APP_PASSWORD", "")
     if default_username and default_password:
@@ -1168,3 +1187,21 @@ def get_virtual_positions(user_id: str) -> list[dict[str, Any]]:
          "remaining_quantity": float(r[3]), "cost_basis": float(r[4]), "updated_at": r[5]}
         for r in rows
     ]
+
+
+def clear_virtual_portfolio(user_id: str) -> dict[str, int]:
+    """Delete all paper-trading positions and transactions for one authenticated user."""
+    user_id = _validated_user_id(user_id)
+    with connect(autocommit=False) as conn:
+        tx_res = conn.execute(
+            "DELETE FROM virtual_transactions WHERE user_id = %s::uuid",
+            (user_id,),
+        )
+        pos_res = conn.execute(
+            "DELETE FROM virtual_positions WHERE user_id = %s::uuid",
+            (user_id,),
+        )
+        return {
+            "transactions_deleted": int(tx_res.rowcount or 0),
+            "positions_deleted": int(pos_res.rowcount or 0),
+        }

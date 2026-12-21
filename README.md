@@ -5,24 +5,33 @@
 
 ## Live market dashboard
 
-- The authenticated shell uses a light sky-blue theme with floating frosted-glass
-  cards, hover elevation, a pulsing live timestamp pill, an ambient hero banner,
-  a floating quick-action navigation dock, and a global quote strip for NIFTY 50,
-  SENSEX, and NIFTY BANK. Quotes come from Yahoo Finance, are cached for five
+- The authenticated shell uses a light sky-blue theme with subtle CSS motion
+  graphics, floating frosted-glass cards, hover elevation, a pulsing live
+  timestamp pill, an ambient hero banner, and a responsive global quote strip
+  for NIFTY 50, SENSEX, and NIFTY BANK (supports desktop, mobile, and mobile
+  **Desktop site** mode). Quotes come from Yahoo Finance, are cached for five
   minutes, and may be delayed; unavailable quotes are labeled instead of replaced
   with sample values.
 - The sidebar contains Dashboard, My Portfolio, Virtual Portfolio, Market
-  Intelligence, Watchlist, and Settings. Market Intelligence provides **Top 10
-  AI-ranked stocks** (12-factor scan with targets, stop-loss, hold days, upside %,
-  confidence %, rationale, and optional Gemini notes), **Top 10 Direct Growth
-  mutual funds** (live MFAPI NAV history ranking), the bounded NSE stock/ETF
-  screener, MFAPI scheme search, and **live NSE sector trends**. Saved holdings
-  have All holdings, Stocks, ETFs, and Mutual funds tabs.
-- Virtual Portfolio includes **Auto-analyze & buy at live market price** (paper
-  trading only — enter symbol, exchange, and share count; StockAgent fetches the
-  latest NSE/BSE price, runs multi-factor analysis, and records the simulated buy
-  automatically without calling any brokerage API). Manual custom-price/date
-  entry remains available in an expander.
+  Intelligence, Watchlist, and Settings. Market Intelligence is separated into
+  two independent tabs:
+  - **Stocks:** **Top 10 Stocks** cards (SVG monogram logos, live INR market
+    caps, target, stop-loss, upside %, RSI, hold days, confidence %, and a
+    `View Details` 6-month candlestick dialog), **12 Sector-wise Top 5**
+    expandable cards (Energy & Power, PSU, Defence, Banking & Financial Services,
+    IT & Technology, Infrastructure, Railway, Automobile & EV, Healthcare &
+    Pharmaceuticals, FMCG, Metal & Mining, Renewable Energy), bounded NSE
+    stock/ETF screener, and live NSE sector index trends.
+  - **Mutual Funds:** **26 curated Direct Plan Growth schemes** across **Equity**,
+    **Debt**, and **Hybrid** categories with live MFAPI NAV history, risk badges,
+    interactive NAV chart dialogs, `"Check AMC / Groww"` expense-ratio note, and
+    full MFAPI scheme search.
+- Virtual Portfolio includes a clean fresh-start empty state, a user-scoped
+  **Clear virtual history** action (with confirmation), and **Auto-analyze & buy
+  at live market price** (paper trading only — enter symbol, exchange, and share
+  count; StockAgent fetches the latest NSE/BSE price, runs multi-factor analysis,
+  and records the simulated buy automatically without calling any brokerage API).
+  Manual custom-price/date entry remains available in an expander.
 - Dashboard portfolio totals come from the signed-in user's saved Groww
   statements, with quick-action buttons routing to My Portfolio, Virtual
   Portfolio, and Market Intelligence. Virtual paper-trading totals remain

@@ -1,25 +1,97 @@
+from __future__ import annotations
+
+import hashlib
 import logging
 import os
+from datetime import datetime
 from html import escape
 
 import pandas as pd
 import streamlit as st
 
 from market_data import (
+    COMPANY_DISPLAY_NAMES,
+    CURATED_MUTUAL_FUND_TARGETS,
     CURATED_TOP_STOCK_UNIVERSE,
+    SECTOR_TOP_5_BASKETS,
     _filter_universe,
     enrich_stock_recommendations,
     rank_top_mutual_funds,
 )
+from .constants import IST
 from .data import (
     analyse,
     etf_universe,
     mutual_fund_list,
     mutual_fund_nav,
     nse_universe,
+    quick_quote_table,
     sector_index_performance,
     stock_candles,
+    stock_market_caps,
 )
+
+_SECTOR_EMOJIS = {
+    "Energy & Power": "⚡",
+    "PSU": "🏛️",
+    "Defence": "🛡️",
+    "Banking & Financial Services": "🏦",
+    "IT & Technology": "💻",
+    "Infrastructure": "🏗️",
+    "Railway": "🚆",
+    "Automobile & EV": "🚗",
+    "Healthcare & Pharmaceuticals": "🩺",
+    "FMCG": "🛒",
+    "Metal & Mining": "⛏️",
+    "Renewable Energy": "🌿",
+}
+
+_AVATAR_PALETTES = (
+    ("#0b1f3a", "#0284c7"),
+    ("#1e3a8a", "#3b82f6"),
+    ("#065f46", "#10b981"),
+    ("#4338ca", "#6366f1"),
+    ("#0f766e", "#14b8a6"),
+    ("#9a3412", "#f97316"),
+    ("#6d28d9", "#a855f7"),
+    ("#1d4ed8", "#0ea5e9"),
+)
+
+
+def _monogram_svg(symbol: str) -> str:
+    clean = "".join(ch for ch in str(symbol).upper() if ch.isalnum())[:3] or "SA"
+    idx = int(hashlib.sha256(clean.encode("utf-8")).hexdigest()[:4], 16) % len(_AVATAR_PALETTES)
+    c1, c2 = _AVATAR_PALETTES[idx]
+    font_size = "13" if len(clean) == 3 else "15"
+    return (
+        f'<div class="sa-logo" style="background:linear-gradient(135deg,{c1},{c2})">'
+        f'<svg viewBox="0 0 42 42" width="42" height="42" aria-hidden="true">'
+        f'<text x="21" y="26" text-anchor="middle" fill="#ffffff" '
+        f'font-family="system-ui,-apple-system,sans-serif" font-weight="800" '
+        f'font-size="{font_size}">{escape(clean)}</text></svg></div>'
+    )
+
+
+def _pct_pill_html(value: float | None, prefix: str = "") -> str:
+    if value is None or pd.isna(value):
+        return '<span class="pct-pill pct-pill-flat">—</span>'
+    num = float(value)
+    if num > 0:
+        return f'<span class="pct-pill pct-pill-up">▲ {prefix}{num:+.2f}%</span>'
+    if num < 0:
+        return f'<span class="pct-pill pct-pill-down">▼ {prefix}{num:+.2f}%</span>'
+    return f'<span class="pct-pill pct-pill-flat">{prefix}{num:+.2f}%</span>'
+
+
+def _risk_badge_html(risk: str) -> str:
+    level = str(risk or "Moderate")
+    if level == "Low":
+        cls = "tag-risk-low"
+    elif level == "High":
+        cls = "tag-risk-high"
+    else:
+        cls = "tag-risk-mod"
+    return f'<span class="{cls}">{escape(level)} risk</span>'
 
 
 def _format_candlestick_frame(history: pd.DataFrame) -> pd.DataFrame:
@@ -53,217 +125,434 @@ def _nav_period_return(nav_data: pd.DataFrame, months: int) -> float | None:
     return (latest_nav / basis - 1) * 100 if basis > 0 else None
 
 
-def _render_top_stock_cards(top_df: pd.DataFrame) -> None:
+def _save_to_watchlist(stockagent_db, symbol: str, name: str, asset_type: str, notes: str = "", target_price: float | None = None) -> None:
+    if stockagent_db and stockagent_db.database_url() and st.session_state.get("user_id"):
+        try:
+            stockagent_db.add_watchlist_item(
+                st.session_state["user_id"],
+                symbol,
+                name or symbol,
+                asset_type,
+                notes=notes[:500] if notes else None,
+                target_buy_price=target_price,
+            )
+            st.success(f"{symbol} saved to your watchlist.")
+        except Exception as exc:
+            st.warning(f"Could not save watchlist item: {exc}")
+    else:
+        st.info("Configure DATABASE_URL to persist watchlists across sessions.")
+
+
+@st.dialog("Stock details", width="large")
+def _open_stock_details_dialog(record: dict, stockagent_db) -> None:
+    sym = str(record.get("symbol", "")).upper()
+    company = str(record.get("company_name") or COMPANY_DISPLAY_NAMES.get(sym, sym))
+    sector = str(record.get("sector", "Diversified"))
+    price = float(record.get("price") or 0.0)
+    today_pct = record.get("today_pct")
+    mcap = str(record.get("market_cap_display") or "N/A")
+
+    st.markdown(
+        f"""
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px">
+          <div style="display:flex;align-items:center;gap:12px">
+            {_monogram_svg(sym)}
+            <div>
+              <div style="font-size:20px;font-weight:800;color:#0f172a">{escape(company)}</div>
+              <div style="font-size:12.5px;color:#64748b">{escape(sym)} · {escape(sector)} · Market cap: {escape(mcap)}</div>
+            </div>
+          </div>
+          <div style="text-align:right">
+            <div style="font-size:22px;font-weight:800;color:#0f172a">₹{price:,.2f}</div>
+            {_pct_pill_html(today_pct)}
+          </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Target (est.)", f"₹{float(record.get('target_price', price)):,.2f}", f"+{float(record.get('expected_upside_pct', 0)):.1f}%", border=True)
+    m2.metric("Stop loss", f"₹{float(record.get('stop_loss', price)):,.2f}", f"-{float(record.get('risk_pct', 0)):.1f}%", delta_color="inverse", border=True)
+    m3.metric("Confidence", f"{float(record.get('confidence_pct', 0)):.0f}%", str(record.get("signal", "Watch")), delta_color="off", border=True)
+    m4.metric("Hold window", str(record.get("hold_days", "—")), f"R/R {float(record.get('risk_reward', 0)):.2f}:1", delta_color="off", border=True)
+
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("RSI (14)", f"{float(record.get('rsi', 0)):.1f}")
+    k2.metric("1M return", f"{float(record.get('return_1m_pct', record.get('month_pct', 0))):+.1f}%")
+    k3.metric("6M return", f"{float(record.get('return_6m_pct', record.get('six_month_pct', 0))):+.1f}%")
+    k4.metric("Volatility", f"{float(record.get('volatility_pct', 0)):.1f}%")
+
+    st.info(f"**Why ranked:** {record.get('why_choose', 'Multi-factor technical evaluation.')}")
+
+    try:
+        history = stock_candles(sym, "6mo")
+        frame = _format_candlestick_frame(history)
+    except Exception:
+        frame = pd.DataFrame()
+    if not frame.empty:
+        st.echarts_chart({
+            "tooltip": {"trigger": "axis"},
+            "dataZoom": [{"type": "inside"}, {"type": "slider"}],
+            "xAxis": {"type": "category", "data": frame["DateLabel"].tolist()},
+            "yAxis": {"scale": True},
+            "series": [{
+                "type": "candlestick",
+                "name": sym,
+                "data": frame[["Open", "Close", "Low", "High"]].round(2).values.tolist(),
+            }],
+        }, alt=f"Six-month candlestick chart for {sym}", height=320)
+    else:
+        st.caption(f"Six-month candlestick chart unavailable for {sym}.")
+
+    st.caption(
+        f"Data date: {record.get('date', 'N/A')} · Source: Yahoo Finance (delayed). "
+        "Informational research only — not guaranteed returns or financial advice."
+    )
+    if st.button(f"🔖 Add {sym} to Watchlist", key=f"dlg_watch_{sym}", type="primary", width="stretch"):
+        _save_to_watchlist(
+            stockagent_db,
+            sym,
+            company,
+            "STOCK",
+            notes=f"Top 10 ({record.get('hold_days', '')}): {record.get('why_choose', '')}",
+            target_price=price,
+        )
+
+
+@st.dialog("Sector Top 5 stocks", width="large")
+def _open_sector_dialog(sector_name: str, quotes: dict, stockagent_db) -> None:
+    meta = SECTOR_TOP_5_BASKETS[sector_name]
+    emoji = _SECTOR_EMOJIS.get(sector_name, "📊")
+    st.markdown(
+        f"""
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
+          <div class="sa-sector-icon" style="background:{meta['bg']};color:{meta['accent']}">{emoji}</div>
+          <div>
+            <div style="font-size:20px;font-weight:800;color:#0f172a">{escape(sector_name)}</div>
+            <div style="font-size:12.5px;color:#64748b">Curated Top 5 NSE stocks · prices via Yahoo Finance (delayed)</div>
+          </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    rows_html = []
+    symbols = []
+    for sym, company_name, reason in meta["stocks"]:
+        symbols.append(sym)
+        q = quotes.get(sym) or {}
+        price_str = f"₹{float(q['price']):,.2f}" if q.get("price") is not None else "Load prices"
+        as_of = f" · {q['as_of']}" if q.get("as_of") else ""
+        rows_html.append(
+            f"""
+            <div class="sa-sector-stock-row">
+              <div class="sa-sector-stock-left">
+                <div class="sa-sector-stock-name">{escape(company_name)} <span style="color:#64748b;font-weight:600">({escape(sym)})</span></div>
+                <div class="sa-sector-stock-reason">{escape(reason)}{escape(as_of)}</div>
+              </div>
+              <div class="sa-sector-stock-right">
+                <div class="sa-sector-stock-price">{escape(price_str)}</div>
+                {_pct_pill_html(q.get("change_pct"))}
+              </div>
+            </div>
+            """
+        )
+    st.markdown("".join(rows_html), unsafe_allow_html=True)
+
+    pick = st.selectbox("Quick add to Watchlist", symbols, key=f"sec_dlg_pick_{sector_name}")
+    if st.button(f"🔖 Add {pick} to Watchlist", key=f"sec_dlg_watch_{sector_name}", type="primary"):
+        _save_to_watchlist(
+            stockagent_db,
+            pick,
+            COMPANY_DISPLAY_NAMES.get(pick, pick),
+            "STOCK",
+            notes=f"Sector leader: {sector_name}",
+            target_price=(quotes.get(pick) or {}).get("price"),
+        )
+
+
+@st.dialog("Mutual fund details", width="large")
+def _open_fund_details_dialog(record: dict) -> None:
+    code = str(record.get("Code", ""))
+    scheme = str(record.get("Scheme", ""))
+    broad = str(record.get("Broad Category", "Equity"))
+    sub = str(record.get("Category", ""))
+    risk = str(record.get("Risk", "Moderate"))
+    st.markdown(
+        f"""
+        <div style="margin-bottom:10px">
+          <div style="font-size:18px;font-weight:800;color:#0f172a;line-height:1.3">{escape(scheme)}</div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px">
+            <span class="sa-sector-chip">{escape(broad)} · {escape(sub)}</span>
+            <span class="sa-sector-chip">Direct Growth</span>
+            {_risk_badge_html(risk)}
+          </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Latest NAV", f"₹{float(record.get('NAV (₹)', 0)):,.2f}", f"As of {record.get('As of', 'N/A')}", delta_color="off", border=True)
+    c2.metric("1Y return", f"{float(record['1Y %']):+.2f}%" if pd.notna(record.get("1Y %")) else "N/A", border=True)
+    c3.metric("3Y CAGR", f"{float(record['3Y CAGR %']):+.2f}%" if pd.notna(record.get("3Y CAGR %")) else "N/A", border=True)
+    c4.metric("Expense ratio", "Verify", "AMC / Groww", delta_color="off", border=True)
+
+    st.info(
+        f"**Why ranked ({float(record.get('Confidence %', 0)):.0f}%):** {record.get('Why choose', '')}  \n"
+        f"**Suggested horizon:** {record.get('Hold period', '—')} · "
+        f"**Volatility:** {record.get('Vol %', '—')}% · **1Y Max DD:** {record.get('Max DD %', '—')}%"
+    )
+    try:
+        nav_data, _ = mutual_fund_nav(code)
+    except Exception:
+        nav_data = pd.DataFrame()
+    if not nav_data.empty:
+        st.line_chart(nav_data.set_index("date")["nav"], height=280, width="stretch", alt=f"Historical NAV chart for {scheme}")
+    else:
+        st.caption("NAV history unavailable right now.")
+    st.caption(
+        "Source: MFAPI (AMFI daily EOD NAV). Expense ratio is not supplied by MFAPI and is never estimated. "
+        "Past performance does not guarantee future returns."
+    )
+
+
+def _render_top_stock_cards(top_df: pd.DataFrame, stockagent_db) -> None:
     records = top_df.to_dict(orient="records")
     for start in range(0, len(records), 2):
         cols = st.columns(2)
         for col, rec in zip(cols, records[start:start + 2]):
+            sym = str(rec.get("symbol", "")).upper()
+            company = str(rec.get("company_name") or COMPANY_DISPLAY_NAMES.get(sym, sym))
+            sector = str(rec.get("sector", "Diversified"))
             signal = str(rec.get("signal", "Watch"))
             tag_class = (
                 "tag-buy" if signal in {"Strong setup", "Consider"}
                 else "tag-sell" if signal == "Avoid"
                 else "tag-hold"
             )
-            why_text = escape(str(rec.get("why_choose", "")))
-            sym = escape(str(rec.get("symbol", "")))
-            hold = escape(str(rec.get("hold_days", "")))
             ai_badge = " · AI" if rec.get("ai_enriched") else ""
-            col.markdown(
-                f"""
-                <div class="ai-signal-card" style="margin-bottom:12px">
-                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-                    <div style="font-size:16px;font-weight:800;color:#0f172a">#{int(rec['rank'])} {sym}</div>
-                    <span class="{tag_class}">{escape(signal)}{ai_badge} · {float(rec['confidence_pct']):.0f}%</span>
-                  </div>
-                  <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:10px;font-size:12px">
-                    <div><div style="color:#64748b">Current</div><div style="font-weight:700;color:#0f172a">₹{float(rec['price']):,.2f}</div></div>
-                    <div><div style="color:#64748b">Target</div><div style="font-weight:700;color:#15803d">₹{float(rec['target_price']):,.2f}</div></div>
-                    <div><div style="color:#64748b">Stop loss</div><div style="font-weight:700;color:#b91c1c">₹{float(rec['stop_loss']):,.2f}</div></div>
-                    <div><div style="color:#64748b">Upside</div><div style="font-weight:700;color:#0284c7">+{float(rec['expected_upside_pct']):.1f}%</div></div>
-                  </div>
-                  <div style="font-size:11px;color:#475569;margin-top:8px"><b>Hold:</b> {hold} · <b>R/R:</b> {float(rec['risk_reward']):.2f}:1</div>
-                  <div style="font-size:12px;color:#334155;margin-top:6px"><b>Why:</b> {why_text}</div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
+            price = float(rec.get("price") or 0.0)
+            mcap = str(rec.get("market_cap_display") or "N/A")
+            with col:
+                st.markdown(
+                    f"""
+                    <div class="sa-stock-card">
+                      <div class="sa-card-head">
+                        <div class="sa-brand-row">
+                          {_monogram_svg(sym)}
+                          <div style="min-width:0">
+                            <div class="sa-company" title="{escape(company)}">#{int(rec['rank'])} {escape(company)}</div>
+                            <div class="sa-sym-line">
+                              <span style="font-weight:700;color:#334155">{escape(sym)}</span>
+                              <span class="sa-sector-chip">{escape(sector)}</span>
+                            </div>
+                          </div>
+                        </div>
+                        <span class="{tag_class}">{escape(signal)}{ai_badge} · {float(rec['confidence_pct']):.0f}%</span>
+                      </div>
+                      <div class="sa-price-row">
+                        <div class="sa-price">₹{price:,.2f}</div>
+                        {_pct_pill_html(rec.get('today_pct'))}
+                      </div>
+                      <div class="sa-kpi-grid">
+                        <div class="sa-kpi-item"><span>Market cap</span><b>{escape(mcap)}</b></div>
+                        <div class="sa-kpi-item"><span>Target (est.)</span><b style="color:#15803d">₹{float(rec['target_price']):,.0f}</b></div>
+                        <div class="sa-kpi-item"><span>Stop loss</span><b style="color:#b91c1c">₹{float(rec['stop_loss']):,.0f}</b></div>
+                        <div class="sa-kpi-item"><span>Upside / RSI</span><b style="color:#0284c7">+{float(rec['expected_upside_pct']):.1f}% · {float(rec.get('rsi', 0)):.0f}</b></div>
+                      </div>
+                      <div class="sa-why"><b>Hold:</b> {escape(str(rec.get('hold_days', '')))} · <b>Why:</b> {escape(str(rec.get('why_choose', '')))}</div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+                if st.button("View Details →", key=f"top10_details_{sym}", width="stretch"):
+                    _open_stock_details_dialog(rec, stockagent_db)
 
 
-def _render_top_fund_cards(top_funds: pd.DataFrame) -> None:
-    records = top_funds.to_dict(orient="records")
-    for start in range(0, len(records), 2):
+def _render_sector_baskets(stockagent_db) -> None:
+    st.markdown(
+        '<div class="sa-section-title">Sector-wise Top 5 Stocks</div>'
+        '<div class="sa-section-sub">Explore 12 focused Indian market themes — expand any sector to preview its Top 5 stocks or open the full view.</div>',
+        unsafe_allow_html=True,
+    )
+    all_sector_symbols = tuple(
+        sorted({sym for meta in SECTOR_TOP_5_BASKETS.values() for sym, _, _ in meta["stocks"]})
+    )
+    s_btn_col, s_info_col = st.columns([1.4, 2.6], vertical_alignment="center")
+    with s_btn_col:
+        if st.button("🔄 Load live sector prices", key="load_sector_quotes", type="secondary", width="stretch"):
+            with st.spinner("Fetching latest prices for 60 sector stocks..."):
+                try:
+                    quotes = quick_quote_table(all_sector_symbols)
+                    st.session_state["sector_basket_quotes"] = quotes
+                    st.session_state["sector_basket_updated_at"] = datetime.now(IST).strftime("%d %b %Y, %I:%M %p IST")
+                except Exception as exc:
+                    st.warning(f"Could not fetch sector quotes: {exc}")
+    quotes = st.session_state.get("sector_basket_quotes") or {}
+    updated_at = st.session_state.get("sector_basket_updated_at")
+    with s_info_col:
+        if updated_at:
+            st.caption(f"Quotes loaded for {len(quotes)}/60 stocks · {updated_at} (Yahoo Finance, delayed)")
+        else:
+            st.caption("Click **Load live sector prices** to fetch delayed NSE prices and 1D % changes for all 12 sectors.")
+
+    sector_items = list(SECTOR_TOP_5_BASKETS.items())
+    for start in range(0, len(sector_items), 2):
         cols = st.columns(2)
-        for col, rec in zip(cols, records[start:start + 2]):
-            ret_1y = rec.get("1Y %")
-            cagr_3y = rec.get("3Y CAGR %")
-            ret_1y_text = f"{float(ret_1y):+.1f}%" if pd.notna(ret_1y) else "N/A"
-            cagr_text = f"{float(cagr_3y):+.1f}%" if pd.notna(cagr_3y) else "N/A"
-            col.markdown(
-                f"""
-                <div class="ai-signal-card" style="margin-bottom:12px">
-                  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
-                    <div style="font-size:14px;font-weight:800;color:#0f172a">#{int(rec['Rank'])} {escape(str(rec['Scheme']))}</div>
-                    <span class="tag-buy">{float(rec['Confidence %']):.0f}%</span>
-                  </div>
-                  <div style="font-size:11px;color:#64748b;margin-top:2px">{escape(str(rec['Category']))} · Direct Growth · As of {escape(str(rec['As of']))}</div>
-                  <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:10px;font-size:12px">
-                    <div><div style="color:#64748b">NAV</div><div style="font-weight:700;color:#0f172a">₹{float(rec['NAV (₹)']):,.2f}</div></div>
-                    <div><div style="color:#64748b">1Y Target</div><div style="font-weight:700;color:#15803d">₹{float(rec['Target 1Y (₹)']):,.2f}</div></div>
-                    <div><div style="color:#64748b">Review Stop</div><div style="font-weight:700;color:#b91c1c">₹{float(rec['Review Stop (₹)']):,.2f}</div></div>
-                    <div><div style="color:#64748b">Est. 1Y</div><div style="font-weight:700;color:#0284c7">+{float(rec['Est. 1Y %']):.1f}%</div></div>
-                  </div>
-                  <div style="font-size:11px;color:#475569;margin-top:8px"><b>1Y:</b> {ret_1y_text} · <b>3Y CAGR:</b> {cagr_text} · <b>Hold:</b> {escape(str(rec['Hold period']))}</div>
-                  <div style="font-size:12px;color:#334155;margin-top:6px"><b>Why:</b> {escape(str(rec['Why choose']))}</div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
+        for col, (sector_name, meta) in zip(cols, sector_items[start:start + 2]):
+            emoji = _SECTOR_EMOJIS.get(sector_name, "📊")
+            accent = meta["accent"]
+            bg = meta["bg"]
+            changes = [
+                float(quotes[sym]["change_pct"])
+                for sym, _, _ in meta["stocks"]
+                if sym in quotes and quotes[sym].get("change_pct") is not None
+            ]
+            avg_pill = _pct_pill_html(sum(changes) / len(changes), prefix="Avg ") if changes else ""
+            with col:
+                st.markdown(
+                    f"""
+                    <div class="sa-sector-header" style="border-left:4px solid {accent}">
+                      <div class="sa-sector-top">
+                        <div class="sa-sector-title">
+                          <span class="sa-sector-icon" style="background:{bg};color:{accent}">{emoji}</span>
+                          <span>{escape(sector_name)}</span>
+                        </div>
+                        {avg_pill}
+                      </div>
+                      <div class="sa-sector-meta">Top 5 stocks</div>
+                      <div class="sa-sector-link">Explore sector →</div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+                with st.expander(f"Preview {sector_name} Top 5", expanded=False):
+                    rows_html = []
+                    for sym, company_name, reason in meta["stocks"]:
+                        q = quotes.get(sym) or {}
+                        price_txt = f"₹{float(q['price']):,.2f}" if q.get("price") is not None else "—"
+                        rows_html.append(
+                            f"""
+                            <div class="sa-sector-stock-row">
+                              <div class="sa-sector-stock-left">
+                                <div class="sa-sector-stock-name">{escape(company_name)} <span style="color:#64748b;font-weight:600">· {escape(sym)}</span></div>
+                                <div class="sa-sector-stock-reason">{escape(reason)}</div>
+                              </div>
+                              <div class="sa-sector-stock-right">
+                                <div class="sa-sector-stock-price">{escape(price_txt)}</div>
+                                {_pct_pill_html(q.get('change_pct'))}
+                              </div>
+                            </div>
+                            """
+                        )
+                    st.markdown("".join(rows_html), unsafe_allow_html=True)
+                    if st.button("View All →", key=f"sec_view_{sector_name}", width="stretch"):
+                        _open_sector_dialog(sector_name, quotes, stockagent_db)
 
 
-def render_market_intelligence(stockagent_db) -> None:
-    st.subheader("Market insights and trends", divider="blue")
-    st.caption(
-        "Multi-factor technical and historical NAV research estimates (with optional Gemini AI notes). "
-        "Target prices, holding days, upside %, and confidence % are informational — not guaranteed "
-        "returns or personalized financial advice."
+def _render_stocks_tab(stockagent_db) -> None:
+    now_ist = datetime.now(IST).strftime("%d %b %Y · %I:%M %p IST")
+    st.markdown(
+        f"""
+        <div class="sa-section-title">Stocks dashboard</div>
+        <div class="sa-section-sub">Delayed NSE market data · Updated view {escape(now_ist)} · Multi-factor metrics are informational, not guaranteed returns.</div>
+        <div class="sa-overview-grid">
+          <div class="sa-overview-tile">
+            <div class="sa-overview-kicker">Market overview</div>
+            <div class="sa-overview-heading">NSE Large &amp; Mid Caps</div>
+            <div class="sa-overview-meta">60 curated liquid leaders</div>
+          </div>
+          <div class="sa-overview-tile">
+            <div class="sa-overview-kicker">Stock discovery</div>
+            <div class="sa-overview-heading">Top 10 Stocks</div>
+            <div class="sa-overview-meta">Ranked cards + candlestick dialog</div>
+          </div>
+          <div class="sa-overview-tile">
+            <div class="sa-overview-kicker">Sector explorer</div>
+            <div class="sa-overview-heading">12 Sectors × Top 5</div>
+            <div class="sa-overview-meta">Energy, PSU, Defence, Tech &amp; more</div>
+          </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
 
-    with st.expander("🏆 Top 10 AI-ranked stocks & mutual funds", True):
-        top_stocks_tab, top_funds_tab = st.tabs(["Top 10 Stocks", "Top 10 Mutual Funds"])
+    # 1. Top 10 Stocks
+    st.markdown(
+        '<div class="sa-section-title">🏆 Top 10 Stocks</div>'
+        '<div class="sa-section-sub">Scans 60 liquid NSE stocks across 12 technical factors (MA20/50/200, golden cross, RSI, MACD, 1M–1Y returns, Bollinger squeeze, volatility, and volume).</div>',
+        unsafe_allow_html=True,
+    )
+    use_gemini = bool(os.getenv("GEMINI_API_KEY", "").strip())
+    if st.button(
+        "✨ Scan Top 10 Stocks" + (" (with Gemini AI notes)" if use_gemini else " (multi-factor)"),
+        key="scan_top10_stocks",
+        type="primary",
+        width="stretch",
+    ):
+        with st.spinner("Scanning technical factors and fetching market caps for Top 10 stocks..."):
+            try:
+                raw = analyse(CURATED_TOP_STOCK_UNIVERSE)
+                ranked = enrich_stock_recommendations(raw).head(10).copy()
+                if not ranked.empty:
+                    caps = stock_market_caps(tuple(ranked["symbol"].tolist()))
+                    ranked = enrich_stock_recommendations(
+                        raw[raw["symbol"].isin(ranked["symbol"].tolist())],
+                        market_caps=caps,
+                    ).head(10).copy()
+                    ranked["ai_enriched"] = False
+                    if use_gemini:
+                        try:
+                            from portfolio_refresh import enrich_top_picks_with_gemini
 
-        with top_stocks_tab:
-            st.write(
-                "Scans 60 liquid NSE large/mid-cap stocks across 12 factors (MA20/50/200, "
-                "golden cross, RSI, MACD, 1M/3M/6M/1Y returns, Bollinger squeeze, volatility, "
-                "and volume ratio). Stronger factor alignment scales the target upside higher."
-            )
-            use_gemini = bool(os.getenv("GEMINI_API_KEY", "").strip())
-            if st.button(
-                "Scan Top 10 Stocks" + (" (with Gemini AI)" if use_gemini else " (multi-factor)"),
-                key="scan_top10_stocks",
-                type="primary",
-                width="stretch",
-            ):
-                with st.spinner("Scanning market factors and ranking Top 10 stocks..."):
-                    try:
-                        raw = analyse(CURATED_TOP_STOCK_UNIVERSE)
-                        enriched = enrich_stock_recommendations(raw).head(10).copy()
-                        if not enriched.empty:
-                            enriched["ai_enriched"] = False
-                            if use_gemini:
-                                try:
-                                    from portfolio_refresh import enrich_top_picks_with_gemini
+                            ai_notes = enrich_top_picks_with_gemini(
+                                ranked.to_dict(orient="records")
+                            )
+                            for idx, row in ranked.iterrows():
+                                sym = str(row["symbol"]).upper()
+                                if sym in ai_notes:
+                                    ranked.at[idx, "why_choose"] = ai_notes[sym]["why_choose"]
+                                    ranked.at[idx, "ai_enriched"] = True
+                        except Exception:
+                            logging.warning("Gemini Top 10 enrichment skipped.")
+                st.session_state["top10_stocks_df"] = ranked
+                st.session_state["top10_stocks_updated_at"] = datetime.now(IST).strftime("%d %b %Y, %I:%M %p IST")
+            except Exception as exc:
+                st.error(f"Could not scan Top 10 stocks: {exc}", icon=":material/error:")
 
-                                    ai_notes = enrich_top_picks_with_gemini(
-                                        enriched.to_dict(orient="records")
-                                    )
-                                    for idx, row in enriched.iterrows():
-                                        sym = str(row["symbol"]).upper()
-                                        if sym in ai_notes:
-                                            enriched.at[idx, "why_choose"] = ai_notes[sym]["why_choose"]
-                                            enriched.at[idx, "ai_enriched"] = True
-                                except Exception:
-                                    logging.warning("Gemini Top 10 enrichment skipped.")
-                        st.session_state["top10_stocks_df"] = enriched
-                    except Exception as exc:
-                        st.error(f"Could not scan Top 10 stocks: {exc}", icon=":material/error:")
+    top_stocks_df = st.session_state.get("top10_stocks_df")
+    if top_stocks_df is not None:
+        if top_stocks_df.empty:
+            st.warning("No usable stock history was returned. Try again in a moment.")
+        else:
+            ts = st.session_state.get("top10_stocks_updated_at", "")
+            latest_date = str(top_stocks_df["date"].iloc[0]) if "date" in top_stocks_df.columns else "N/A"
+            st.caption(f"Last scanned: {ts} · Market data date: {latest_date} · Source: Yahoo Finance (delayed)")
+            _render_top_stock_cards(top_stocks_df, stockagent_db)
+            with st.expander("View Top 10 comparison table", expanded=False):
+                display_cols = [
+                    "rank", "symbol", "company_name", "sector", "price", "market_cap_display",
+                    "target_price", "stop_loss", "expected_upside_pct", "hold_days", "confidence_pct", "signal",
+                ]
+                table_df = top_stocks_df[display_cols].rename(columns={
+                    "rank": "Rank", "symbol": "Symbol", "company_name": "Company",
+                    "sector": "Sector", "price": "Current ₹", "market_cap_display": "Market Cap",
+                    "target_price": "Target ₹", "stop_loss": "Stop ₹",
+                    "expected_upside_pct": "Upside %", "hold_days": "Hold",
+                    "confidence_pct": "Conf %", "signal": "Signal",
+                })
+                st.dataframe(table_df, hide_index=True, width="stretch", alt="Top 10 multi-factor ranked NSE stocks")
+    else:
+        st.info("Click **Scan Top 10 Stocks** to generate ranked stock cards with real prices, market caps, KPIs, and detail modals.")
 
-            top_stocks_df = st.session_state.get("top10_stocks_df")
-            if top_stocks_df is not None:
-                if top_stocks_df.empty:
-                    st.warning("No usable stock history was returned. Try again in a moment.")
-                else:
-                    display_cols = [
-                        "rank", "symbol", "price", "target_price", "stop_loss",
-                        "expected_upside_pct", "risk_reward", "hold_days",
-                        "confidence_pct", "signal", "why_choose",
-                    ]
-                    table_df = top_stocks_df[display_cols].rename(columns={
-                        "rank": "Rank",
-                        "symbol": "Symbol",
-                        "price": "Current ₹",
-                        "target_price": "Target ₹",
-                        "stop_loss": "Stop loss ₹",
-                        "expected_upside_pct": "Upside %",
-                        "risk_reward": "R/R",
-                        "hold_days": "Hold period",
-                        "confidence_pct": "Confidence %",
-                        "signal": "Signal",
-                        "why_choose": "Why choose",
-                    })
-                    st.dataframe(table_df, hide_index=True, width="stretch", alt="Top 10 multi-factor ranked NSE stocks")
-                    _render_top_stock_cards(top_stocks_df)
+    # 2. Sector-wise Top 5 (12 Sectors)
+    _render_sector_baskets(stockagent_db)
 
-                    pick_symbol = st.selectbox(
-                        "Add a Top 10 stock to watchlist",
-                        top_stocks_df["symbol"].tolist(),
-                        key="top10_watch_symbol",
-                    )
-                    if st.button("Watch Top 10 stock", key="top10_watch_button"):
-                        if stockagent_db and stockagent_db.database_url() and st.session_state.get("user_id"):
-                            row = top_stocks_df.loc[top_stocks_df["symbol"] == pick_symbol].iloc[0]
-                            try:
-                                stockagent_db.add_watchlist_item(
-                                    st.session_state["user_id"],
-                                    pick_symbol,
-                                    pick_symbol,
-                                    "STOCK",
-                                    notes=f"Top 10 pick ({row['hold_days']}): {row['why_choose']}"[:500],
-                                    target_buy_price=float(row["price"]),
-                                )
-                                st.success(f"{pick_symbol} saved to your watchlist.")
-                            except Exception as exc:
-                                st.warning(f"Could not save watchlist item: {exc}")
-                        else:
-                            st.info("Configure DATABASE_URL to persist watchlists.")
-            else:
-                st.info("Click **Scan Top 10 Stocks** to run a live multi-factor market scan.")
-
-        with top_funds_tab:
-            st.write(
-                "Evaluates curated Indian **Direct Plan Growth** mutual funds from real MFAPI NAV "
-                "histories using 1Y return, 3Y CAGR, 6M momentum, annualized volatility, and 1Y max drawdown."
-            )
-            if st.button(
-                "Scan Top 10 Mutual Funds",
-                key="scan_top10_funds",
-                type="primary",
-                width="stretch",
-            ):
-                with st.spinner("Fetching real MFAPI NAV histories and ranking Top 10 funds..."):
-                    try:
-                        schemes = mutual_fund_list()
-                        top_funds = rank_top_mutual_funds(schemes, mutual_fund_nav)
-                        st.session_state["top10_funds_df"] = top_funds
-                    except Exception as exc:
-                        st.error(f"Could not scan Top 10 mutual funds: {exc}", icon=":material/error:")
-
-            top_funds_df = st.session_state.get("top10_funds_df")
-            if top_funds_df is not None:
-                if top_funds_df.empty:
-                    st.warning("Mutual-fund NAV histories were unavailable. Try again shortly.")
-                else:
-                    st.dataframe(
-                        top_funds_df[[
-                            "Rank", "Scheme", "Category", "NAV (₹)", "Target 1Y (₹)",
-                            "Review Stop (₹)", "Est. 1Y %", "1Y %", "3Y CAGR %",
-                            "Vol %", "Max DD %", "Hold period", "Confidence %", "Why choose",
-                        ]],
-                        hide_index=True,
-                        width="stretch",
-                        alt="Top 10 Direct Growth mutual funds ranked by risk-adjusted MFAPI history",
-                    )
-                    _render_top_fund_cards(top_funds_df)
-            else:
-                st.info("Click **Scan Top 10 Mutual Funds** to rank Direct Growth schemes using live MFAPI NAV data.")
-
-    with st.expander("📈 NSE stock and ETF screener", True):
+    # 3. Stock & ETF Screener (auto-opens when user searched via global top bar)
+    screener_open = bool(st.session_state.get("screener_search") or st.session_state.get("screener_scan_result") is not None)
+    with st.expander("🔎 Custom NSE Stock & ETF Screener", expanded=screener_open):
         st.write("Analyze a bounded stock or ETF universe using technical indicators.")
-        asset_label = st.selectbox(
-            "Research universe",
-            ["Stocks", "ETFs"],
-            key="screener_asset_type",
-        )
+        asset_label = st.selectbox("Research universe", ["Stocks", "ETFs"], key="screener_asset_type")
         asset_type = "ETF" if asset_label == "ETFs" else "STOCK"
         universe_error = None
         try:
@@ -275,21 +564,10 @@ def render_market_intelligence(stockagent_db) -> None:
         if universe_error:
             st.warning(universe_error)
         search = st.text_input("Search symbol", placeholder="Example: RELIANCE", key="screener_search")
-        scan_size = st.selectbox(
-            "Scan size", [50, 100, 200], index=0, key="screener_scan_size"
-        )
-        limit = st.slider(
-            "Results limit",
-            5,
-            100,
-            20,
-            key="screener_result_limit",
-            help="Max number of results to display",
-        )
-        st.caption(
-            f"Click scan to analyze up to {scan_size} matching {asset_label.lower()}, "
-            "not the full universe."
-        )
+        sc1, sc2 = st.columns(2)
+        scan_size = sc1.selectbox("Scan size", [50, 100, 200], index=0, key="screener_scan_size")
+        limit = sc2.slider("Results limit", 5, 100, 20, key="screener_result_limit", help="Max number of results to display")
+        st.caption(f"Click scan to analyze up to {scan_size} matching {asset_label.lower()}, not the full universe.")
         scan_assets = st.button(
             f"Scan {asset_label.lower()}",
             key="screener_scan_button",
@@ -311,10 +589,7 @@ def render_market_intelligence(stockagent_db) -> None:
                         "asset_label": asset_label,
                     }
                 except Exception as exc:
-                    st.error(
-                        f"Error analyzing {asset_label.lower()}: {exc}",
-                        icon=":material/error:",
-                    )
+                    st.error(f"Error analyzing {asset_label.lower()}: {exc}", icon=":material/error:")
 
         result = st.session_state.get("screener_scan_result")
         if result is not None:
@@ -329,8 +604,7 @@ def render_market_intelligence(stockagent_db) -> None:
                 if limit < len(ranked):
                     ranked = ranked.head(limit)
                 st.caption(
-                    f"Last scan: {details.get('scanned', len(result))} "
-                    f"{result_asset_label.lower()} analyzed"
+                    f"Last scan: {details.get('scanned', len(result))} {result_asset_label.lower()} analyzed"
                     f" • showing top {len(ranked)}; click scan again to apply changed inputs"
                 )
                 st.dataframe(
@@ -341,10 +615,7 @@ def render_market_intelligence(stockagent_db) -> None:
                     ]].round(2),
                     hide_index=True,
                     width="stretch",
-                    alt=(
-                        f"Ranked NSE {result_asset_label.lower()} with technical "
-                        "scores, upside, holding days, and risk levels"
-                    ),
+                    alt=f"Ranked NSE {result_asset_label.lower()} with technical scores, upside, holding days, and risk levels",
                 )
 
                 watch_symbol = st.selectbox(
@@ -352,31 +623,10 @@ def render_market_intelligence(stockagent_db) -> None:
                     ranked["symbol"].tolist(),
                     key="watchlist_symbol_screener",
                 )
-                if st.button(
-                    f"Watch selected {result_asset_label.lower()}",
-                    key="watch_selected_screener_asset",
-                    type="secondary",
-                    width="content",
-                ):
-                    if stockagent_db and stockagent_db.database_url() and st.session_state.get("user_id"):
-                        try:
-                            stockagent_db.add_watchlist_item(
-                                st.session_state["user_id"],
-                                watch_symbol,
-                                watch_symbol,
-                                result_asset_type,
-                            )
-                            st.success(f"{watch_symbol} saved to your watchlist.")
-                        except Exception as exc:
-                            st.warning(f"Could not save watchlist item: {exc}")
-                    else:
-                        st.info("Configure DATABASE_URL to persist watchlists across sessions.")
+                if st.button(f"Watch selected {result_asset_label.lower()}", key="watch_selected_screener_asset", type="secondary"):
+                    _save_to_watchlist(stockagent_db, watch_symbol, watch_symbol, result_asset_type)
 
-                chart_symbol = st.selectbox(
-                    "Open six-month candlestick chart",
-                    ranked["symbol"].tolist(),
-                    key="market_chart_symbol",
-                )
+                chart_symbol = st.selectbox("Open six-month candlestick chart", ranked["symbol"].tolist(), key="market_chart_symbol")
                 try:
                     history = stock_candles(chart_symbol, "6mo")
                     frame = _format_candlestick_frame(history)
@@ -394,11 +644,146 @@ def render_market_intelligence(stockagent_db) -> None:
                             "name": chart_symbol,
                             "data": frame[["Open", "Close", "Low", "High"]].round(2).values.tolist(),
                         }],
-                    }, alt=f"Six-month candlestick chart for {chart_symbol}", height=360)
+                    }, alt=f"Six-month candlestick chart for {chart_symbol}", height=340)
                 else:
                     st.info(f"Six-month candlestick history is unavailable for {chart_symbol}.")
 
-    with st.expander("📊 Mutual fund performance", True):
+    # 4. Stock Market Trends (Live NSE Sector Indices)
+    with st.expander("📈 Stock Market Trends — NSE Sector Indices", expanded=False):
+        st.write("Live NSE sector index returns and moving-average trend direction (Yahoo Finance, delayed).")
+        if st.button("Load live sector trends", key="load_sector_trends", type="secondary"):
+            with st.spinner("Fetching NSE sector indices..."):
+                try:
+                    st.session_state["sector_trends_df"] = sector_index_performance()
+                except Exception as exc:
+                    st.error(f"Could not load sector trends: {exc}", icon=":material/error:")
+        sector_df = st.session_state.get("sector_trends_df")
+        if sector_df is not None:
+            if sector_df.empty:
+                st.warning("Sector index quotes are currently unavailable.")
+            else:
+                chart_df = sector_df.dropna(subset=["1M %"]).set_index("Sector")[["1M %"]]
+                if not chart_df.empty:
+                    st.bar_chart(chart_df, height=260, width="stretch", alt="1-month NSE sector returns")
+                st.dataframe(sector_df, hide_index=True, width="stretch", alt="NSE sector index returns and trends")
+        else:
+            st.info("Click **Load live sector trends** to inspect current sector strength.")
+
+
+def _render_mutual_funds_tab() -> None:
+    now_ist = datetime.now(IST).strftime("%d %b %Y · %I:%M %p IST")
+    st.markdown(
+        f"""
+        <div class="sa-section-title">Mutual Funds dashboard</div>
+        <div class="sa-section-sub">Real AMFI end-of-day NAV histories via MFAPI · Viewed {escape(now_ist)} · Historical returns are not guaranteed.</div>
+        <div class="sa-overview-grid">
+          <div class="sa-overview-tile">
+            <div class="sa-overview-kicker">Curated universe</div>
+            <div class="sa-overview-heading">{len(CURATED_MUTUAL_FUND_TARGETS)} Direct Growth</div>
+            <div class="sa-overview-meta">Equity (18) · Debt (4) · Hybrid (4)</div>
+          </div>
+          <div class="sa-overview-tile">
+            <div class="sa-overview-kicker">Data accuracy</div>
+            <div class="sa-overview-heading">AMFI EOD NAV</div>
+            <div class="sa-overview-meta">Live MFAPI feed · zero fabricated returns</div>
+          </div>
+          <div class="sa-overview-tile">
+            <div class="sa-overview-kicker">Costs &amp; risk</div>
+            <div class="sa-overview-heading">Risk-adjusted score</div>
+            <div class="sa-overview-meta">TER shown as “Check AMC / Groww”</div>
+          </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    mf_category = st.segmented_control(
+        "Fund category",
+        ["All", "Equity", "Debt", "Hybrid"],
+        default="All",
+        key="mf_broad_category_filter",
+    ) or "All"
+
+    if st.button("✨ Scan Top Mutual Funds", key="scan_top10_funds", type="primary", width="stretch"):
+        with st.spinner("Fetching real MFAPI NAV histories across Equity, Debt & Hybrid funds..."):
+            try:
+                schemes = mutual_fund_list()
+                scored_funds = rank_top_mutual_funds(schemes, mutual_fund_nav, limit=None)
+                st.session_state["top_funds_all_df"] = scored_funds
+                st.session_state["top_funds_updated_at"] = datetime.now(IST).strftime("%d %b %Y, %I:%M %p IST")
+            except Exception as exc:
+                st.error(f"Could not scan mutual funds: {exc}", icon=":material/error:")
+
+    funds_df = st.session_state.get("top_funds_all_df")
+    if funds_df is not None:
+        if funds_df.empty:
+            st.warning("Mutual-fund NAV histories were unavailable. Try again shortly.")
+        else:
+            filtered = funds_df if mf_category == "All" else funds_df[funds_df["Broad Category"] == mf_category]
+            filtered = filtered.head(10).reset_index(drop=True)
+            ts = st.session_state.get("top_funds_updated_at", "")
+            st.caption(
+                f"Showing {len(filtered)} {mf_category.lower()} Direct Growth fund(s) · "
+                f"Scanned {ts} · Source: MFAPI (end-of-day NAV)"
+            )
+            records = filtered.to_dict(orient="records")
+            for start in range(0, len(records), 2):
+                cols = st.columns(2)
+                for col, rec in zip(cols, records[start:start + 2]):
+                    ret_1y = rec.get("1Y %")
+                    cagr_3y = rec.get("3Y CAGR %")
+                    ret_6m = rec.get("6M %")
+                    ret_1y_txt = f"{float(ret_1y):+.1f}%" if pd.notna(ret_1y) else "N/A"
+                    cagr_txt = f"{float(cagr_3y):+.1f}%" if pd.notna(cagr_3y) else "N/A"
+                    ret_6m_txt = f"{float(ret_6m):+.1f}%" if pd.notna(ret_6m) else "N/A"
+                    with col:
+                        st.markdown(
+                            f"""
+                            <div class="sa-mf-card">
+                              <div class="sa-card-head">
+                                <div style="min-width:0">
+                                  <div style="font-size:14.5px;font-weight:800;color:#0f172a;line-height:1.3">#{int(rec['Rank'])} {escape(str(rec['Scheme']))}</div>
+                                  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+                                    <span class="sa-sector-chip">{escape(str(rec.get('Broad Category', 'Equity')))}</span>
+                                    <span class="sa-sector-chip">{escape(str(rec['Category']))}</span>
+                                    {_risk_badge_html(str(rec.get('Risk', 'Moderate')))}
+                                  </div>
+                                </div>
+                                <span class="tag-buy">{float(rec['Confidence %']):.0f}%</span>
+                              </div>
+                              <div class="sa-price-row">
+                                <div class="sa-price">₹{float(rec['NAV (₹)']):,.2f} <span style="font-size:11px;font-weight:600;color:#64748b">NAV · {escape(str(rec['As of']))}</span></div>
+                                {_pct_pill_html(ret_1y, prefix="1Y ")}
+                              </div>
+                              <div class="sa-kpi-grid">
+                                <div class="sa-kpi-item"><span>6M return</span><b>{escape(ret_6m_txt)}</b></div>
+                                <div class="sa-kpi-item"><span>1Y return</span><b>{escape(ret_1y_txt)}</b></div>
+                                <div class="sa-kpi-item"><span>3Y CAGR</span><b>{escape(cagr_txt)}</b></div>
+                                <div class="sa-kpi-item"><span>Vol / Max DD</span><b>{float(rec['Vol %']):.1f}% / {float(rec['Max DD %']):.1f}%</b></div>
+                              </div>
+                              <div class="sa-why"><b>Hold:</b> {escape(str(rec['Hold period']))} · <b>Expense ratio:</b> Check AMC / Groww · <b>Why:</b> {escape(str(rec['Why choose']))}</div>
+                            </div>
+                            """,
+                            unsafe_allow_html=True,
+                        )
+                        if st.button("View NAV Chart →", key=f"mf_details_{rec['Code']}", width="stretch"):
+                            _open_fund_details_dialog(rec)
+
+            with st.expander("View comparison table", expanded=False):
+                st.dataframe(
+                    filtered[[
+                        "Rank", "Scheme", "Broad Category", "Category", "Risk",
+                        "NAV (₹)", "6M %", "1Y %", "3Y CAGR %", "Vol %", "Max DD %",
+                        "Expense Ratio", "Hold period", "Confidence %",
+                    ]],
+                    hide_index=True,
+                    width="stretch",
+                    alt="Ranked Direct Growth mutual funds by category",
+                )
+    else:
+        st.info("Click **Scan Top Mutual Funds** to compare Equity, Debt, and Hybrid Direct Growth schemes using real MFAPI NAV histories.")
+
+    with st.expander("🔎 Search all MFAPI mutual fund schemes", expanded=True):
         st.write("Search Indian mutual-fund schemes from MFAPI and inspect historical NAV trends.")
         try:
             fund_data = mutual_fund_list()
@@ -407,7 +792,7 @@ def render_market_intelligence(stockagent_db) -> None:
             else:
                 fund_query = st.text_input(
                     "Search mutual fund scheme",
-                    placeholder="Example: Parag Parikh, Nifty 50 Index, HDFC Flexi Cap",
+                    placeholder="Example: Parag Parikh, Nifty 50 Index, HDFC Corporate Bond",
                     key="mf_search_query",
                 ).strip()
                 filtered_funds = fund_data
@@ -477,29 +862,45 @@ def render_market_intelligence(stockagent_db) -> None:
                                     )
                                     st.caption(
                                         f"Source: MFAPI · {fund_name or code_to_name.get(fund_choice, fund_choice)}. "
-                                        "Historical returns are informational only."
+                                        "Expense ratio is not provided by MFAPI. Historical returns are informational only."
                                     )
                             except Exception as exc:
                                 st.error(f"Error fetching NAV data: {exc}", icon=":material/error:")
         except Exception as exc:
             st.error(f"Error loading mutual fund data: {exc}", icon=":material/error:")
 
-    with st.expander("🔍 Sector and market trends", False):
-        st.write("Live NSE sector index returns and moving-average trend direction (Yahoo Finance).")
-        if st.button("Load live sector trends", key="load_sector_trends", type="secondary"):
-            with st.spinner("Fetching NSE sector indices..."):
-                try:
-                    st.session_state["sector_trends_df"] = sector_index_performance()
-                except Exception as exc:
-                    st.error(f"Could not load sector trends: {exc}", icon=":material/error:")
-        sector_df = st.session_state.get("sector_trends_df")
-        if sector_df is not None:
-            if sector_df.empty:
-                st.warning("Sector index quotes are currently unavailable.")
-            else:
-                st.dataframe(sector_df, hide_index=True, width="stretch", alt="NSE sector index returns and trends")
-                chart_df = sector_df.dropna(subset=["1M %"]).set_index("Sector")[["1M %"]]
-                if not chart_df.empty:
-                    st.bar_chart(chart_df, height=260, width="stretch", alt="1-month NSE sector returns")
-        else:
-            st.info("Click **Load live sector trends** to inspect current sector strength.")
+
+def render_market_intelligence(stockagent_db) -> None:
+    active_tab = st.session_state.get("mi_active_tab", "Stocks")
+    if active_tab not in ("Stocks", "Mutual Funds"):
+        active_tab = "Stocks"
+        st.session_state["mi_active_tab"] = active_tab
+
+    # Two independent prominent tab cards matching the reference fintech layout
+    with st.container(key="mi_tab_cards"):
+        tab_col1, tab_col2 = st.columns(2)
+        with tab_col1:
+            if st.button(
+                ":material/trending_up:  Stocks",
+                key="mi_tab_stocks",
+                type="primary" if active_tab == "Stocks" else "secondary",
+                width="stretch",
+            ):
+                if active_tab != "Stocks":
+                    st.session_state["mi_active_tab"] = "Stocks"
+                    st.rerun()
+        with tab_col2:
+            if st.button(
+                ":material/account_balance_wallet:  Mutual Funds",
+                key="mi_tab_funds",
+                type="primary" if active_tab == "Mutual Funds" else "secondary",
+                width="stretch",
+            ):
+                if active_tab != "Mutual Funds":
+                    st.session_state["mi_active_tab"] = "Mutual Funds"
+                    st.rerun()
+
+    if active_tab == "Stocks":
+        _render_stocks_tab(stockagent_db)
+    else:
+        _render_mutual_funds_tab()

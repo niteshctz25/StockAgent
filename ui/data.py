@@ -101,6 +101,18 @@ def sector_index_performance():
     return market_data.sector_index_performance()
 
 
+@st.cache_data(ttl=21600, max_entries=5)
+def stock_market_caps(symbols):
+    normalized = tuple(sorted({str(s).strip().upper() for s in symbols if str(s).strip()}))
+    return market_data.stock_market_caps(normalized)
+
+
+@st.cache_data(ttl=300, max_entries=20)
+def quick_quote_table(symbols):
+    normalized = tuple(sorted({str(s).strip().upper() for s in symbols if str(s).strip()}))
+    return market_data.quick_quote_table(normalized)
+
+
 @st.cache_data(ttl=120, max_entries=100)
 def live_price_for_exchange(symbol: str, exchange: str = "NSE") -> float | None:
     clean_symbol = str(symbol or "").strip().upper()

@@ -11,6 +11,49 @@ This file is the project handoff record. Update it after every implementation se
 The newest dated section is authoritative; older dated sections preserve the
 project state at the time and may be superseded by later implementation.
 
+## 2026-12-21 Investment dashboard redesign, separate Stocks/MF tabs, 12 sectors, virtual history reset & responsive polish
+
+### Completed
+
+- **Removed redundant navigation & fixed clipping (`ui/layout.py`):**
+  - Deleted the horizontal sticky floating dock (`st-key-floating-dock`) duplicating the sidebar routes.
+  - Switched `.market-strip`, `.kpi-strip`, `.sa-overview-grid`, and `.sa-kpi-grid` to intrinsic `repeat(auto-fit, minmax(...))` grids with `box-sizing: border-box` and `overflow-x: clip`, eliminating right-edge clipping on `NIFTY BANK` and captions.
+  - Added **mobile "Desktop site" mode (~980px)** responsiveness (`@media (max-width: 1100px)` padding/typography tweaks, slimmer expanded sidebar rule, 2-line `.sa-company` clamping, equal-height desktop/tablet stock & MF cards, and `@media (hover: none) and (pointer: coarse)` 44px touch targets).
+  - Removed the empty spacer column in `floating-topbar` and added mobile bottom breathing room so the user avatar never overhangs the rounded top bar at `390px`.
+- **Premium motion graphics (`ui/layout.py`):**
+  - Added GPU-friendly CSS animations and ambient financial background motifs (floating translucent orbs + minimal inline SVG line-chart/candlestick/wave silhouettes, subtle animated gradient backdrop, `fade-slide-up` card entrance, `badge-pop` % pills, shimmer sweep on active navy-gradient tab card, smooth expander open animation, and `@media (prefers-reduced-motion: reduce)`).
+  - Note: Framer Motion is React/JS-only and was intentionally not introduced to preserve the Streamlit/Python/PostgreSQL architecture per `AGENTS.md`.
+- **Two completely independent Market Analysis tabs (`ui/market_intelligence.py`):**
+  - Replaced the mixed expander layout with two prominent top-level selector cards (`Stocks` / `Mutual Funds`, persisted in `st.session_state["mi_active_tab"]`, active deep navy-blue gradient vs inactive white card).
+  - **Stocks tab** (no mutual fund content):
+    - **Top 10 Stocks**: explicit scan button, real INR market caps via `stock_market_caps()` (`yf.Ticker.fast_info.market_cap`), 2-column cards with deterministic SVG monogram logos, company name, symbol, price, daily % pill, market cap, sector chip, KPIs (Target, Stop, Upside/RSI, Hold), and **View Details →** button opening `@st.dialog` (6-month interactive ECharts candlestick chart, metrics, rationale, Add to Watchlist).
+    - **Sector-wise Top 5 Stocks**: 2-column grid covering all **12 sectors** (`Energy & Power`, `PSU`, `Defence`, `Banking & Financial Services`, `IT & Technology`, `Infrastructure`, `Railway`, `Automobile & EV`, `Healthcare & Pharmaceuticals`, `FMCG`, `Metal & Mining`, `Renewable Energy`) × 5 live-verified NSE tickers (60 stocks; `GMRINFRA` → `GMRAIRPORT`, `TATAMOTORS` → `OLECTRA`). Includes batched `Load live sector prices` (`quick_quote_table()`), expandable Top-5 preview rows with short reasons, and `View All →` `@st.dialog` with quick Watchlist add.
+    - Keeps the bounded NSE Stock/ETF screener (`screener_*` keys preserved; auto-expands on global search) and live NSE sector index trends.
+  - **Mutual Funds tab** (no stock content):
+    - Expanded `CURATED_MUTUAL_FUND_TARGETS` to **26 live-verified Direct Plan Growth schemes** (18 Equity + 4 Debt + 4 Hybrid) mapped via `_MF_BROAD_GROUP`.
+    - Added broad category filter (`All`, `Equity`, `Debt`, `Hybrid`), risk-level badges (`Low`/`Moderate`/`Moderate-High`/`High`), asset-class-appropriate scoring & hold horizons, honest `"Check AMC / Groww"` expense ratio placeholder (never fabricated), and **View NAV Chart →** `@st.dialog`.
+    - Dedicated MFAPI scheme search (`mf_search_query`, `mf_selected_code`, `mf_show_nav` keys preserved).
+- **Virtual Portfolio fresh start & empty state (`schema.sql`, `database.py`, `ui/virtual_portfolio.py`):**
+  - Added `app_migrations` table in `schema.sql` and idempotent `_apply_one_time_migrations(conn)` (`clear_virtual_history_2026_12_21`) in `database.py` clearing only `virtual_transactions` and `virtual_positions` once on startup without touching real holdings, market data, analysis, or watchlists.
+  - Added user-scoped, parameterized `clear_virtual_portfolio(user_id)` and an in-app `"🗑️ Clear virtual history"` confirmation popover.
+  - Rendered a clean `"Start Fresh — No Virtual Trades Yet"` empty state card when virtual positions and transactions are empty (hiding zero-value KPI clutter while keeping the Buy tab accessible).
+- **Global search (`ui/layout.py`):** routes to `Market Intelligence` with `mi_active_tab = "Stocks"`.
+
+### QA
+
+- `.venv/bin/python -m unittest tests.qa_market_check tests.qa_dashboard_check tests.qa_database_check tests.qa_portfolio_check` — passed, **53 tests** (added tests for strict Stocks/MF tab separation, removed floating dock, Virtual Portfolio empty state & clear button, user-scoped `clear_virtual_portfolio`, idempotent virtual-only migration, 12 sectors × 5 stocks, `format_market_cap_inr`, and Debt/Hybrid MF categories & risk tags).
+- Live MFAPI verification script: **26/26** curated Direct Plan Growth schemes matched (18 Equity + 4 Debt + 4 Hybrid).
+- `.venv/bin/python -m py_compile *.py ui/*.py tests/*.py`, `tomllib` check on `.streamlit/config.toml`, and `git --no-pager diff --check` — passed.
+- Headless browser visual QA (`http://localhost:8504`, temporary preview wrapper removed afterward):
+  - **Desktop `1440×900`:** confirmed floating dock removed, `NIFTY 50`/`SENSEX`/`NIFTY BANK` unclipped, `Stocks` / `Mutual Funds` tab cards switch cleanly with zero cross-tab mixing, Equity/Debt/Hybrid filter works, Top 10 cards + all 12 Sector-wise Top 5 cards render cleanly, `Energy & Power` expands to 5 stocks + `View All →`, and Virtual Portfolio renders the clean empty state card.
+  - **Mobile Desktop-site mode `980×844`:** verified zero horizontal overflow (`stMainBlockContainer` right edge `970 <= 980`), 3 index cards across unclipped (`NIFTY BANK` right edge `938px`), tab cards (`311px` each) and 2-column sector cards clean. Fixed minor `#2 HDFC Bank` truncation and uneven card height with 2-line clamping and `min-height: 238px`.
+  - **Mobile `390×844`:** verified clean single-column stacking (`380 <= 390`), collapsed sidebar toggle, and fixed the minor avatar bottom overhang inside the topbar glass pill.
+
+### Unresolved and first next step
+
+- **GitHub Actions scheduled refresh (`run 50858223740`):** `DATABASE_URL` connected and `init_database()` passed, then stopped because the `STOCKAGENT_USERNAME` secret format is invalid (must be the 3–32 character `[a-z0-9._-]` StockAgent login username, not an email or full name with spaces).
+- First next step: owner updates the `STOCKAGENT_USERNAME` secret in GitHub Settings > Secrets and variables > Actions, then re-runs **Portfolio refresh**. After Streamlit Cloud redeploys `main`, open the live URL on desktop and mobile **Desktop site** mode to confirm the one-time virtual history reset ran cleanly and spot-check live Top 10 / sector quote loading.
+
 ## 2026-12-21 GitHub Actions scheduled refresh secret/variable diagnosis
 
 ### Completed
