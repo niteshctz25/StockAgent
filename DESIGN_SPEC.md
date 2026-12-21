@@ -15,11 +15,14 @@ animated gradient background and drifting SVG financial motifs
 is split into two independent top-level tab cards: **Stocks** (active deep navy
 gradient `#0B1F3A → #153560 → #0284C7`, inactive crisp white) with Top 10
 cards (SVG monogram avatars, market cap, KPIs, `View Details →` dialog) and a
-2-column grid of 12 Sector-wise Top 5 cards; and **Mutual Funds** with
-Equity/Debt/Hybrid filter cards, risk badges, and honest `"Check AMC / Groww"`
-expense ratio labeling. Virtual Portfolio displays a dashed sky-blue empty
-state card (`Start Fresh — No Virtual Trades Yet`) when empty. Framer Motion
-is not used because the stack stays on Streamlit/Python/PostgreSQL.
+2-column grid of 12 clickable Sector cards (10 verified NSE stocks each, real
+`Explore & Analyze Top 10 →` buttons opening an inline Sector Hero detail view
+with `← All 12 Sectors`, jump dropdown, 12-factor Top 10 analysis, and Top 5
+quick preview); and **Mutual Funds** with Equity/Debt/Hybrid filter cards, risk
+badges, and honest `"Check AMC / Groww"` expense ratio labeling. Virtual
+Portfolio displays a dashed sky-blue empty state card (`Start Fresh — No Virtual
+Trades Yet`) when empty. Framer Motion is not used because the stack stays on
+Streamlit/Python/PostgreSQL.
 
 ## 1. Design direction
 

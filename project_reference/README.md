@@ -27,20 +27,23 @@ CSS/SVG ambient financial motion graphics (`prefers-reduced-motion` safe), and
 added mobile **Desktop site** mode (`980px`) and touch ergonomics. Split Market
 Intelligence into two completely independent tab cards: **Stocks** (Top 10 cards
 with SVG monograms, live INR market caps, KPIs, and `@st.dialog` 6-month
-candlestick modals; 12 Sector-wise Top 5 expandable cards with batched
-`quick_quote_table()`; bounded screener; NSE sector trends) and **Mutual Funds**
-(26/26 live-verified Direct Growth schemes across Equity/Debt/Hybrid, risk
-badges, `"Check AMC / Groww"` expense ratio label, NAV dialogs, and MFAPI
-search). Added `app_migrations` + one-time idempotent virtual-only history clear
-migration (`clear_virtual_history_2026_12_21`), user-scoped
-`clear_virtual_portfolio()`, and a clean empty state card in
-`../ui/virtual_portfolio.py`. QA passed: 53 unit tests, 26/26 live MFAPI
-matches, `py_compile`, `config.toml` parse, `git diff --check`, and browser
-visual QA at `1440×900`, `980×844` (mobile Desktop site), and `390×844`.
-Remaining hosted action: update `STOCKAGENT_USERNAME` GitHub Actions secret to
-the 3–32 char `[a-z0-9._-]` login username (run `50858223740` connected to
-PostgreSQL cleanly and stopped on username format). See
-`DESIGN_AND_IMPLEMENTATION.md` and `../IMPLEMENTATION_STATUS.md` for details.
+candlestick modals; 12 clickable Sector cards × 10 verified NSE stocks each
+(`115` unique tickers) with inline Top 10 12-factor analysis view, jump
+dropdown, batched `quick_quote_table()`, and Top 5 preview expanders; bounded
+screener; NSE sector trends) and **Mutual Funds** (26/26 live-verified Direct
+Growth schemes across Equity/Debt/Hybrid, risk badges, `"Check AMC / Groww"`
+expense ratio label, NAV dialogs, and MFAPI search). Added `app_migrations` +
+one-time idempotent virtual-only history clear migration
+(`clear_virtual_history_2026_12_21`), user-scoped `clear_virtual_portfolio()`,
+and a clean empty state card in `../ui/virtual_portfolio.py`. QA passed: 54
+unit tests, 120/120 live NSE sector tickers, 26/26 live MFAPI matches,
+`py_compile`, `config.toml` parse, `git diff --check`, and browser visual QA
+(`1440×900`, `980×844` mobile Desktop site, `390×844`, plus clickable Defence
+sector detail flow). Remaining hosted action: update `STOCKAGENT_USERNAME`
+GitHub Actions secret to the 3–32 char `[a-z0-9._-]` login username (run
+`50858223740` connected to PostgreSQL cleanly and stopped on username format).
+See `DESIGN_AND_IMPLEMENTATION.md` and `../IMPLEMENTATION_STATUS.md` for
+details.
 
 ## Current root sources
 

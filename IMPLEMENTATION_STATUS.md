@@ -11,6 +11,38 @@ This file is the project handoff record. Update it after every implementation se
 The newest dated section is authoritative; older dated sections preserve the
 project state at the time and may be superseded by later implementation.
 
+## 2026-12-21 Clickable sector cards and Top 10 analysis per sector
+
+### Completed
+
+- **Expanded all 12 sectors to 10 live-verified NSE stocks (`market_data.py`):**
+  - Added `SECTOR_BASKETS` covering **12 sectors × 10 stocks** (`120` slots / `115` unique tickers, **100% verified live** against NSE `EQUITY_L.csv`), keeping `SECTOR_TOP_5_BASKETS` as a backwards-compatible Top 5 slice.
+  - Replaced missing/renamed tickers (`LTIM` → `OFSS`, `KALPATPOWR` → `NBCC` alongside existing `KPIL`, `SWREL` → `IREDA`).
+  - Switched `SYMBOL_TO_SECTOR` and `COMPANY_DISPLAY_NAMES` to `setdefault` so primary sector attribution stays deterministic across dual-theme leaders (`TATAPOWER`, `JSWENERGY`, `COALINDIA`, `SAIL`, `BEML`).
+- **Made every sector card genuinely clickable with dedicated Top 10 analysis (`ui/market_intelligence.py`, `ui/layout.py`):**
+  - Removed the non-clickable static `"Explore sector →"` HTML label from sector cards.
+  - Added a real clickable **`Explore & Analyze Top 10 →`** button on every sector card (turns primary once analyzed) plus a collapsible `Preview Top 5 in <Sector>` expander and overview modal.
+  - Added inline `_render_sector_detail_view()` triggered by `st.session_state["selected_sector"]`:
+    - `← All 12 Sectors` back button + quick sector switcher dropdown (`Jump to sector`).
+    - Styled `.sa-sector-hero` banner with sector accent border, icon badge, and live average 1D % pill.
+    - **`✨ Analyze Top 10 in <Sector> (12 factors)`** running `analyse()`, `stock_market_caps()`, and `enrich_stock_recommendations()` for all 10 stocks in that sector (cached per sector in `sector_analysis_cache` / `sector_analysis_timestamps`), rendering ranked cards #1 → #10 with SVG monogram logos, market cap, target, stop-loss, upside/RSI, hold days, confidence %, rationale, `View Details →` candlestick chart modals, and comparison table.
+    - **`🔄 Refresh prices`** updating delayed 1D quotes for that sector only.
+    - Immediate list of all 10 curated sector stocks with quick Watchlist add picker.
+  - Reused `_render_top_stock_cards(..., key_prefix=...)` for both global and sector Top 10 cards.
+  - Cleared `selected_sector`, `sector_analysis_cache`, and `sector_analysis_timestamps` on sign-out (`ui/layout.py`).
+
+### QA
+
+- `.venv/bin/python -m unittest tests.qa_market_check tests.qa_dashboard_check tests.qa_database_check tests.qa_portfolio_check` — passed, **54 tests** (added `test_clicking_sector_opens_detail_and_analyzes_top_10` and extended sector basket check to verify 12×10 unique symbols).
+- Live NSE `EQUITY_L.csv` verification: `BAD: []`, `UNIQUE TICKERS: 115`, `TOTAL SLOTS: 120`.
+- `.venv/bin/python -m py_compile *.py ui/*.py tests/*.py` and `git --no-pager diff --check` — passed.
+- Headless browser QA (`http://localhost:8505`, `1440×900`, temporary wrapper removed afterward): confirmed all 12 cards show real clickable `Explore & Analyze Top 10 →` buttons (no static link text), clicking **Defence** opens the hero banner + `← All 12 Sectors` + dropdown + `Analyze Top 10 in Defence (12 factors)` + `Refresh prices` + all 10 Defence stocks (`#1 HAL`–`#10 ASTRAMICRO`), and clicking `← All 12 Sectors` restores the 12-sector grid with zero clipping or console errors.
+
+### Unresolved and first next step
+
+- **GitHub Actions `Portfolio refresh` (unchanged):** owner still needs to update `STOCKAGENT_USERNAME` secret in GitHub Settings > Secrets and variables > Actions to their 3–32 char `[a-z0-9._-]` login username.
+- First next step: after Streamlit Cloud redeploys `main`, click into 1–2 sectors (e.g., Defence, Renewable Energy) and click **Analyze Top 10** to verify live Yahoo Finance multi-factor scoring and market caps on the hosted app.
+
 ## 2026-12-21 Investment dashboard redesign, separate Stocks/MF tabs, 12 sectors, virtual history reset & responsive polish
 
 ### Completed

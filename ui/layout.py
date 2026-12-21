@@ -503,22 +503,31 @@ def render_shell() -> str:
       box-sizing: border-box;
       background: #ffffff;
       border: 1px solid #e2e8f0;
-      border-radius: 18px;
-      padding: 15px 18px;
-      box-shadow: 0 8px 22px rgba(15,23,42,.05);
+      border-radius: 16px;
+      padding: 15px 17px;
+      box-shadow: 0 6px 18px rgba(15,23,42,.05);
       margin-bottom: 6px;
-      animation: fade-slide-up .45s ease both;
+      animation: fade-slide-up .42s ease both;
       transition: transform .22s ease, box-shadow .22s ease, border-color .22s ease;
     }
     .sa-sector-header:hover {
-      transform: translateY(-3px);
+      transform: translateY(-2px);
       box-shadow: var(--float-shadow-hover);
+      border-color: #93c5fd;
+    }
+    .sa-sector-hero {
+      background: linear-gradient(135deg, #ffffff 0%, #f8fbff 100%);
+      border: 1px solid #dbe7f5;
+      border-radius: 18px;
+      padding: 18px 22px;
+      margin: 10px 0 14px;
+      box-shadow: var(--float-shadow);
+      animation: fade-slide-up .35s ease both;
     }
     .sa-sector-top { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
     .sa-sector-title { display:flex; align-items:center; gap:9px; font-size:15.5px; font-weight:800; color:#0f172a; min-width:0; }
     .sa-sector-icon { width:34px; height:34px; min-width:34px; border-radius:10px; display:inline-flex; align-items:center; justify-content:center; font-size:17px; }
     .sa-sector-meta { font-size:12px; color:#64748b; margin-top:5px; }
-    .sa-sector-link { font-size:12px; font-weight:700; color:#047857; margin-top:4px; }
     .sa-sector-stock-row {
       display:flex; align-items:center; justify-content:space-between; gap:8px;
       padding:8px 10px;
@@ -762,6 +771,9 @@ def render_shell() -> str:
                 "risk_profile",
                 "active_nav",
                 "mi_active_tab",
+                "selected_sector",
+                "sector_analysis_cache",
+                "sector_analysis_timestamps",
                 "global_market_search",
                 "screener_search",
                 "screener_scan_result",

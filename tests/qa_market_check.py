@@ -230,7 +230,7 @@ class MarketHelperTests(unittest.TestCase):
         self.assertEqual(sectors.iloc[1]["Trend"], "Bearish")
 
     def test_sector_top_5_baskets_cover_12_sectors_with_5_stocks_each(self):
-        from market_data import SECTOR_TOP_5_BASKETS
+        from market_data import SECTOR_BASKETS, SECTOR_TOP_5_BASKETS
 
         expected = {
             "Energy & Power", "PSU", "Defence", "Banking & Financial Services",
@@ -238,8 +238,13 @@ class MarketHelperTests(unittest.TestCase):
             "Healthcare & Pharmaceuticals", "FMCG", "Metal & Mining", "Renewable Energy",
         }
         self.assertEqual(set(SECTOR_TOP_5_BASKETS.keys()), expected)
+        self.assertEqual(set(SECTOR_BASKETS.keys()), expected)
         for name, meta in SECTOR_TOP_5_BASKETS.items():
-            self.assertEqual(len(meta["stocks"]), 5, f"{name} should have 5 stocks")
+            self.assertEqual(len(meta["stocks"]), 5, f"{name} Top 5 should have 5 stocks")
+        for name, meta in SECTOR_BASKETS.items():
+            self.assertEqual(len(meta["stocks"]), 10, f"{name} should have 10 stocks")
+            symbols = [sym for sym, _, _ in meta["stocks"]]
+            self.assertEqual(len(symbols), len(set(symbols)), f"{name} has duplicate symbols")
 
     def test_format_market_cap_inr_formats_crores_and_lakh_crores(self):
         from market_data import format_market_cap_inr

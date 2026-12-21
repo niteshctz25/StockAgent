@@ -408,7 +408,7 @@ _SECTOR_INDICES = {
     "NIFTY PSU Bank": "^CNXPSUBANK",
 }
 
-SECTOR_TOP_5_BASKETS: dict[str, dict[str, Any]] = {
+SECTOR_BASKETS: dict[str, dict[str, Any]] = {
     "Energy & Power": {
         "icon": "bolt",
         "accent": "#F59E0B",
@@ -419,6 +419,11 @@ SECTOR_TOP_5_BASKETS: dict[str, dict[str, Any]] = {
             ("TATAPOWER", "Tata Power Company", "Integrated utility scaling solar & EV charging"),
             ("ADANIPOWER", "Adani Power Limited", "Large private thermal power generator"),
             ("JSWENERGY", "JSW Energy Limited", "Diversified power producer pivoting to green energy"),
+            ("TORNTPOWER", "Torrent Power Limited", "Strong distribution & generation utility franchise"),
+            ("CESC", "CESC Limited", "Integrated power utility serving Kolkata & circles"),
+            ("IEX", "Indian Energy Exchange", "Dominant automated electricity trading platform"),
+            ("NLCINDIA", "NLC India Limited", "Lignite power & growing solar capacity PSU"),
+            ("RELIANCE", "Reliance Industries", "Diversified energy, refining & new-energy giant"),
         ],
     },
     "PSU": {
@@ -431,6 +436,11 @@ SECTOR_TOP_5_BASKETS: dict[str, dict[str, Any]] = {
             ("ONGC", "Oil & Natural Gas Corp", "Major upstream energy producer"),
             ("BPCL", "Bharat Petroleum Corp", "Large refining and marketing PSU"),
             ("BHEL", "Bharat Heavy Electricals", "Heavy engineering & power equipment order book"),
+            ("IOC", "Indian Oil Corporation", "Largest Indian downstream refining & fuel network"),
+            ("GAIL", "GAIL (India) Limited", "National natural gas transmission & marketing PSU"),
+            ("SAIL", "Steel Authority of India", "Integrated state-owned steel manufacturer"),
+            ("PFC", "Power Finance Corp", "Key lender financing Indian power infrastructure"),
+            ("RECLTD", "REC Limited", "Power & clean-energy project financing PSU"),
         ],
     },
     "Defence": {
@@ -443,6 +453,11 @@ SECTOR_TOP_5_BASKETS: dict[str, dict[str, Any]] = {
             ("MAZDOCK", "Mazagon Dock Shipbuilders", "Submarine & naval warship builder"),
             ("COCHINSHIP", "Cochin Shipyard Limited", "Naval defence shipbuilding & repair"),
             ("BDL", "Bharat Dynamics Limited", "Guided missile systems manufacturer"),
+            ("GRSE", "Garden Reach Shipbuilders", "Frigates, corvettes & patrol vessel builder"),
+            ("BEML", "BEML Limited", "Defence mobility, rail & heavy equipment PSU"),
+            ("DATAPATTNS", "Data Patterns (India)", "Indigenous defence radar & electronic systems"),
+            ("PARAS", "Paras Defence & Space", "Defence optics, electronics & space engineering"),
+            ("ASTRAMICRO", "Astra Microwave Products", "RF & microwave subsystems for missiles & radar"),
         ],
     },
     "Banking & Financial Services": {
@@ -455,6 +470,11 @@ SECTOR_TOP_5_BASKETS: dict[str, dict[str, Any]] = {
             ("KOTAKBANK", "Kotak Mahindra Bank", "Well-capitalized private banking & wealth group"),
             ("AXISBANK", "Axis Bank Limited", "Large retail & digital banking network"),
             ("BAJFINANCE", "Bajaj Finance Limited", "Leading consumer NBFC & digital lender"),
+            ("BAJAJFINSV", "Bajaj Finserv Limited", "Diversified lending, insurance & wealth holding"),
+            ("INDUSINDBK", "IndusInd Bank Limited", "Vehicle, microfinance & commercial private bank"),
+            ("CHOLAFIN", "Cholamandalam Investment", "Strong vehicle & home-equity NBFC franchise"),
+            ("JIOFIN", "Jio Financial Services", "Emerging digital lending & asset-management platform"),
+            ("SBILIFE", "SBI Life Insurance", "Leading private-sector life insurer with bancassurance"),
         ],
     },
     "IT & Technology": {
@@ -467,6 +487,11 @@ SECTOR_TOP_5_BASKETS: dict[str, dict[str, Any]] = {
             ("HCLTECH", "HCL Technologies", "Strong ER&D, cloud & software services mix"),
             ("WIPRO", "Wipro Limited", "Global consulting & IT modernization provider"),
             ("TECHM", "Tech Mahindra Limited", "Telecom & enterprise IT services specialist"),
+            ("OFSS", "Oracle Financial Services", "Global banking software & products leader"),
+            ("PERSISTENT", "Persistent Systems", "Fast-growing digital engineering & cloud IT"),
+            ("COFORGE", "Coforge Limited", "BFSI, travel & insurance focused IT services"),
+            ("MPHASIS", "Mphasis Limited", "Cloud & cognitive enterprise IT solutions"),
+            ("LTTS", "L&T Technology Services", "Pure-play ER&D across auto, industrial & medical"),
         ],
     },
     "Infrastructure": {
@@ -479,6 +504,11 @@ SECTOR_TOP_5_BASKETS: dict[str, dict[str, Any]] = {
             ("IRB", "IRB Infrastructure", "Major highway developer & BOT/HAM operator"),
             ("NCC", "NCC Limited", "Diversified buildings, roads & water EPC contractor"),
             ("GMRAIRPORT", "GMR Airports Limited", "Leading private airport infrastructure operator"),
+            ("KEC", "KEC International", "Power T&D, civil & railway EPC specialist"),
+            ("KPIL", "Kalpataru Projects Intl", "Transmission, oil/gas & urban infra EPC leader"),
+            ("PNCINFRA", "PNC Infratech Limited", "Highways, airport runways & water EPC player"),
+            ("ENGINERSIN", "Engineers India Limited", "Refinery & energy infrastructure engineering PSU"),
+            ("NBCC", "NBCC (India) Limited", "Major urban redevelopment & civil infra PSU"),
         ],
     },
     "Railway": {
@@ -491,6 +521,11 @@ SECTOR_TOP_5_BASKETS: dict[str, dict[str, Any]] = {
             ("RVNL", "Rail Vikas Nigam", "Key rail track & electrification execution PSU"),
             ("CONCOR", "Container Corp of India", "Intermodal rail freight & logistics leader"),
             ("RAILTEL", "RailTel Corporation", "Railways broadband & telecom infrastructure PSU"),
+            ("IRCON", "Ircon International", "Railways, highways & turnkey engineering PSU"),
+            ("RITES", "RITES Limited", "Transport consultancy, leasing & export PSU"),
+            ("TITAGARH", "Titagarh Rail Systems", "Freight wagons & metro coach manufacturer"),
+            ("TEXRAIL", "Texmaco Rail & Engg", "Rolling stock, wagons & rail EPC specialist"),
+            ("BEML", "BEML Limited", "Metro trainsets & rail coach manufacturing PSU"),
         ],
     },
     "Automobile & EV": {
@@ -503,6 +538,11 @@ SECTOR_TOP_5_BASKETS: dict[str, dict[str, Any]] = {
             ("BAJAJ-AUTO", "Bajaj Auto Limited", "Leading 2W/3W exporter & Chetak EV maker"),
             ("EICHERMOT", "Eicher Motors Limited", "Royal Enfield & commercial vehicles franchise"),
             ("OLECTRA", "Olectra Greentech", "Electric bus & green mobility manufacturer"),
+            ("HEROMOTOCO", "Hero MotoCorp Limited", "Largest two-wheeler maker scaling Vida EVs"),
+            ("TVSMOTOR", "TVS Motor Company", "Fast-growing 2W & iQube electric scooter leader"),
+            ("ASHOKLEY", "Ashok Leyland Limited", "Major commercial vehicle & Switch EV bus maker"),
+            ("SONACOMS", "Sona BLW Precision", "Global EV drivetrain & differential supplier"),
+            ("MOTHERSON", "Samvardhana Motherson", "Global automotive wiring & EV components leader"),
         ],
     },
     "Healthcare & Pharmaceuticals": {
@@ -515,6 +555,11 @@ SECTOR_TOP_5_BASKETS: dict[str, dict[str, Any]] = {
             ("DRREDDY", "Dr. Reddy's Labs", "Global generics & complex injectables player"),
             ("DIVISLAB", "Divi's Laboratories", "Leading API & custom synthesis exporter"),
             ("APOLLOHOSP", "Apollo Hospitals", "Premier hospital chain & digital health network"),
+            ("LUPIN", "Lupin Limited", "Large US/India generics & complex respiratory"),
+            ("AUROPHARMA", "Aurobindo Pharma", "Diversified US/EU generics & injectables maker"),
+            ("TORNTPHARM", "Torrent Pharmaceuticals", "High-margin chronic & branded domestic pharma"),
+            ("MAXHEALTH", "Max Healthcare Institute", "Leading metro hospital operator with strong ARPOB"),
+            ("ALKEM", "Alkem Laboratories", "Strong domestic anti-infectives & acute brands"),
         ],
     },
     "FMCG": {
@@ -527,6 +572,11 @@ SECTOR_TOP_5_BASKETS: dict[str, dict[str, Any]] = {
             ("NESTLEIND", "Nestlé India Limited", "High-margin packaged foods & nutrition leader"),
             ("BRITANNIA", "Britannia Industries", "Iconic bakery & dairy FMCG franchise"),
             ("TATACONSUM", "Tata Consumer Products", "Tea, coffee, salt & fast-growing foods brand"),
+            ("DABUR", "Dabur India Limited", "Leading ayurvedic, personal care & juice brand"),
+            ("MARICO", "Marico Limited", "Hair care, edible oils & foods FMCG leader"),
+            ("GODREJCP", "Godrej Consumer Products", "Household insecticides & personal care leader"),
+            ("COLPAL", "Colgate-Palmolive (India)", "Oral care market leader with high ROCE"),
+            ("VBL", "Varun Beverages Limited", "Fast-growing PepsiCo bottling & beverage network"),
         ],
     },
     "Metal & Mining": {
@@ -539,6 +589,11 @@ SECTOR_TOP_5_BASKETS: dict[str, dict[str, Any]] = {
             ("HINDALCO", "Hindalco Industries", "Global aluminium & copper producer (Novelis)"),
             ("VEDL", "Vedanta Limited", "Diversified metals, zinc & oil/gas resources"),
             ("NMDC", "NMDC Limited", "India's largest iron ore mining PSU"),
+            ("JINDALSTEL", "Jindal Steel & Power", "Integrated steelmaker with strong cost curve"),
+            ("NATIONALUM", "National Aluminium Co", "Low-cost integrated bauxite & alumina PSU"),
+            ("HINDZINC", "Hindustan Zinc Limited", "Global top zinc, lead & silver producer"),
+            ("SAIL", "Steel Authority of India", "Major state-owned integrated steel capacity"),
+            ("COALINDIA", "Coal India Limited", "Core domestic mining & thermal fuel supplier"),
         ],
     },
     "Renewable Energy": {
@@ -551,21 +606,26 @@ SECTOR_TOP_5_BASKETS: dict[str, dict[str, Any]] = {
             ("INOXWIND", "Inox Wind Limited", "Integrated wind energy solutions provider"),
             ("NHPC", "NHPC Limited", "Hydropower & expanding solar generation PSU"),
             ("SJVN", "SJVN Limited", "Hydro, solar & wind green power PSU"),
+            ("NTPCGREEN", "NTPC Green Energy", "Pure-play renewable power subsidiary of NTPC"),
+            ("KPIGREEN", "KPI Green Energy", "Solar & hybrid captive power developer"),
+            ("IREDA", "IREDA Limited", "Dedicated green energy project financing PSU"),
+            ("TATAPOWER", "Tata Power Company", "Large solar EPC, rooftop & clean generation mix"),
+            ("JSWENERGY", "JSW Energy Limited", "Expanding wind, solar & hydro storage portfolio"),
         ],
     },
 }
 
-SYMBOL_TO_SECTOR: dict[str, str] = {
-    sym: sector_name
-    for sector_name, meta in SECTOR_TOP_5_BASKETS.items()
-    for sym, _, _ in meta["stocks"]
+SECTOR_TOP_5_BASKETS: dict[str, dict[str, Any]] = {
+    name: {**meta, "stocks": meta["stocks"][:5]}
+    for name, meta in SECTOR_BASKETS.items()
 }
 
-COMPANY_DISPLAY_NAMES: dict[str, str] = {
-    sym: company_name
-    for meta in SECTOR_TOP_5_BASKETS.values()
-    for sym, company_name, _ in meta["stocks"]
-}
+SYMBOL_TO_SECTOR: dict[str, str] = {}
+COMPANY_DISPLAY_NAMES: dict[str, str] = {}
+for _sector_name, _meta in SECTOR_BASKETS.items():
+    for _sym, _company_name, _ in _meta["stocks"]:
+        SYMBOL_TO_SECTOR.setdefault(_sym, _sector_name)
+        COMPANY_DISPLAY_NAMES.setdefault(_sym, _company_name)
 
 CURATED_MUTUAL_FUND_TARGETS = (
     # Equity funds

@@ -462,6 +462,73 @@ class DashboardPerformanceTests(unittest.TestCase):
         self.assertEqual(args[5], 3.0)
         self.assertEqual(args[6], 3450.0)
 
+    def test_clicking_sector_opens_detail_and_analyzes_top_10(self):
+        stub_database = types.ModuleType("database")
+        stub_database.database_url = lambda: "postgresql://test"
+        stub_database.init_database = lambda: None
+        stub_database.get_user_profile = lambda user_id: {
+            "username": "qa",
+            "full_name": "QA User",
+            "risk_profile": "MODERATE",
+        }
+        stub_database.get_user_portfolio_imports = lambda user_id: {}
+        stub_database.get_virtual_positions = lambda user_id: []
+        sample_df = pd.DataFrame([{
+            "symbol": sym,
+            "price": 1000.0 + idx * 50,
+            "today_pct": 1.2,
+            "ma20": 980.0,
+            "ma50": 950.0,
+            "ma200": 900.0,
+            "rsi": 55.0,
+            "macd": 2.0,
+            "macd_signal": 1.0,
+            "volatility_pct": 22.0,
+            "bollinger_width": 0.1,
+            "volume_ratio": 1.3,
+            "return_1m_pct": 4.0,
+            "return_3m_pct": 8.0,
+            "return_6m_pct": 15.0,
+            "return_1y_pct": 25.0,
+            "atr": 20.0,
+            "score": 25,
+            "date": "2026-12-21",
+        } for idx, (sym, _, _) in enumerate(market_data.SECTOR_BASKETS["Defence"]["stocks"])])
+        analysis = Mock(return_value=sample_df)
+        master = pd.DataFrame({"symbol": ["HAL", "BEL"]})
+
+        with (
+            patch.dict(sys.modules, {"database": stub_database}),
+            patch.object(market_data, "nse_security_master", return_value=master),
+            patch.object(market_data, "analyse_symbols", analysis),
+            patch.object(market_data, "stock_market_caps", return_value={"HAL": 3.1e12}),
+            patch.object(market_data.yf, "download", return_value=pd.DataFrame()),
+        ):
+            app = AppTest.from_file(
+                str(Path(__file__).resolve().parents[1] / "dashboard.py")
+            )
+            app.session_state["user_id"] = str(uuid.uuid4())
+            app.session_state["active_nav"] = "Market Intelligence"
+            app.run(timeout=30)
+
+            self.assertFalse(app.exception, app.exception)
+            # Click Defence sector card button
+            app.button(key="sec_open_Defence").click().run(timeout=30)
+            self.assertFalse(app.exception, app.exception)
+            self.assertEqual(app.session_state["selected_sector"], "Defence")
+
+            # Run 12-factor Top 10 analysis for Defence
+            app.button(key="sec_analyze_Defence").click().run(timeout=30)
+            self.assertFalse(app.exception, app.exception)
+            analysis.assert_called_once()
+            self.assertEqual(len(analysis.call_args.args[0]), 10)
+            self.assertTrue(any(btn.key == "sec_defence_details_HAL" for btn in app.button))
+
+            # Navigate back to all 12 sectors
+            app.button(key="sec_back_all").click().run(timeout=30)
+            self.assertFalse(app.exception, app.exception)
+            self.assertNotIn("selected_sector", app.session_state)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -13,7 +13,7 @@ from market_data import (
     COMPANY_DISPLAY_NAMES,
     CURATED_MUTUAL_FUND_TARGETS,
     CURATED_TOP_STOCK_UNIVERSE,
-    SECTOR_TOP_5_BASKETS,
+    SECTOR_BASKETS,
     _filter_universe,
     enrich_stock_recommendations,
     rank_top_mutual_funds,
@@ -220,9 +220,9 @@ def _open_stock_details_dialog(record: dict, stockagent_db) -> None:
         )
 
 
-@st.dialog("Sector Top 5 stocks", width="large")
+@st.dialog("Sector Top 10 stocks", width="large")
 def _open_sector_dialog(sector_name: str, quotes: dict, stockagent_db) -> None:
-    meta = SECTOR_TOP_5_BASKETS[sector_name]
+    meta = SECTOR_BASKETS[sector_name]
     emoji = _SECTOR_EMOJIS.get(sector_name, "📊")
     st.markdown(
         f"""
@@ -230,7 +230,7 @@ def _open_sector_dialog(sector_name: str, quotes: dict, stockagent_db) -> None:
           <div class="sa-sector-icon" style="background:{meta['bg']};color:{meta['accent']}">{emoji}</div>
           <div>
             <div style="font-size:20px;font-weight:800;color:#0f172a">{escape(sector_name)}</div>
-            <div style="font-size:12.5px;color:#64748b">Curated Top 5 NSE stocks · prices via Yahoo Finance (delayed)</div>
+            <div style="font-size:12.5px;color:#64748b">Curated Top 10 NSE stocks · prices via Yahoo Finance (delayed)</div>
           </div>
         </div>
         """,
@@ -316,7 +316,7 @@ def _open_fund_details_dialog(record: dict) -> None:
     )
 
 
-def _render_top_stock_cards(top_df: pd.DataFrame, stockagent_db) -> None:
+def _render_top_stock_cards(top_df: pd.DataFrame, stockagent_db, key_prefix: str = "top10") -> None:
     records = top_df.to_dict(orient="records")
     for start in range(0, len(records), 2):
         cols = st.columns(2)
@@ -365,50 +365,227 @@ def _render_top_stock_cards(top_df: pd.DataFrame, stockagent_db) -> None:
                     """,
                     unsafe_allow_html=True,
                 )
-                if st.button("View Details →", key=f"top10_details_{sym}", width="stretch"):
+                if st.button("View Details →", key=f"{key_prefix}_details_{sym}", width="stretch"):
                     _open_stock_details_dialog(rec, stockagent_db)
+
+
+def _render_sector_detail_view(sector_name: str, quotes: dict, stockagent_db) -> None:
+    meta = SECTOR_BASKETS[sector_name]
+    emoji = _SECTOR_EMOJIS.get(sector_name, "📊")
+    accent = meta["accent"]
+    bg = meta["bg"]
+    sector_symbols = tuple(sym for sym, _, _ in meta["stocks"])
+    sector_names = list(SECTOR_BASKETS.keys())
+
+    nav_c1, nav_c2 = st.columns([1.2, 2.2], vertical_alignment="center")
+    with nav_c1:
+        if st.button("← All 12 Sectors", key="sec_back_all", type="secondary", width="stretch"):
+            st.session_state.pop("selected_sector", None)
+            st.rerun()
+    with nav_c2:
+        picked_sector = st.selectbox(
+            "Jump to sector",
+            sector_names,
+            index=sector_names.index(sector_name),
+            label_visibility="collapsed",
+            key="sec_quick_jump",
+        )
+        if picked_sector != sector_name:
+            st.session_state["selected_sector"] = picked_sector
+            st.rerun()
+
+    changes = [
+        float(quotes[sym]["change_pct"])
+        for sym in sector_symbols
+        if sym in quotes and quotes[sym].get("change_pct") is not None
+    ]
+    avg_pill = _pct_pill_html(sum(changes) / len(changes), prefix="Avg ") if changes else ""
+    st.markdown(
+        f"""
+        <div class="sa-sector-hero" style="border-left:5px solid {accent}">
+          <div class="sa-sector-top">
+            <div class="sa-sector-title" style="font-size:21px">
+              <span class="sa-sector-icon" style="width:42px;height:42px;background:{bg};color:{accent};font-size:21px">{emoji}</span>
+              <span>{escape(sector_name)}</span>
+            </div>
+            {avg_pill}
+          </div>
+          <div class="sa-sector-meta" style="margin-top:6px;font-size:13px">
+            Top 10 curated NSE stocks · Click <b>Analyze Top 10</b> below for 12-factor ranking, market caps, targets, stop-loss, and candlestick charts.
+          </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    act_c1, act_c2 = st.columns([2.1, 1.3], vertical_alignment="center")
+    with act_c1:
+        run_sector_scan = st.button(
+            f"✨ Analyze Top 10 in {sector_name} (12 factors)",
+            key=f"sec_analyze_{sector_name}",
+            type="primary",
+            width="stretch",
+        )
+    with act_c2:
+        refresh_sector_quotes = st.button(
+            "🔄 Refresh prices",
+            key=f"sec_quotes_{sector_name}",
+            type="secondary",
+            width="stretch",
+        )
+
+    if refresh_sector_quotes:
+        with st.spinner(f"Fetching latest prices for {sector_name}..."):
+            try:
+                fresh = quick_quote_table(sector_symbols)
+                merged = dict(st.session_state.get("sector_basket_quotes") or {})
+                merged.update(fresh)
+                st.session_state["sector_basket_quotes"] = merged
+                st.session_state["sector_basket_updated_at"] = datetime.now(IST).strftime("%d %b %Y, %I:%M %p IST")
+                quotes = merged
+            except Exception as exc:
+                st.warning(f"Could not refresh prices for {sector_name}: {exc}")
+
+    analysis_cache = st.session_state.setdefault("sector_analysis_cache", {})
+    analysis_ts = st.session_state.setdefault("sector_analysis_timestamps", {})
+
+    if run_sector_scan:
+        with st.spinner(f"Analyzing 10 {sector_name} stocks across 12 technical factors..."):
+            try:
+                raw = analyse(sector_symbols)
+                if raw.empty:
+                    analysis_cache[sector_name] = pd.DataFrame()
+                else:
+                    caps = stock_market_caps(tuple(raw["symbol"].tolist()))
+                    enriched = enrich_stock_recommendations(raw, market_caps=caps)
+                    enriched["ai_enriched"] = False
+                    analysis_cache[sector_name] = enriched
+                analysis_ts[sector_name] = datetime.now(IST).strftime("%d %b %Y, %I:%M %p IST")
+            except Exception as exc:
+                st.error(f"Could not analyze {sector_name}: {exc}", icon=":material/error:")
+
+    analyzed_df = analysis_cache.get(sector_name)
+    if analyzed_df is not None:
+        if analyzed_df.empty:
+            st.warning(f"No usable history returned for {sector_name} right now. Try again shortly.")
+        else:
+            latest_date = str(analyzed_df["date"].iloc[0]) if "date" in analyzed_df.columns else "N/A"
+            st.caption(
+                f"Ranked {len(analyzed_df)} stocks in {sector_name} · "
+                f"Analyzed {analysis_ts.get(sector_name, '')} · Data date: {latest_date} · Yahoo Finance (delayed)"
+            )
+            safe_prefix = "sec_" + "".join(ch for ch in sector_name.lower() if ch.isalnum())
+            _render_top_stock_cards(analyzed_df, stockagent_db, key_prefix=safe_prefix)
+            with st.expander("View comparison table", expanded=False):
+                display_cols = [
+                    "rank", "symbol", "company_name", "price", "today_pct",
+                    "market_cap_display", "target_price", "stop_loss",
+                    "expected_upside_pct", "hold_days", "confidence_pct", "signal",
+                ]
+                table_df = analyzed_df[display_cols].rename(columns={
+                    "rank": "Rank", "symbol": "Symbol", "company_name": "Company",
+                    "price": "Current ₹", "today_pct": "1D %", "market_cap_display": "Market Cap",
+                    "target_price": "Target ₹", "stop_loss": "Stop ₹",
+                    "expected_upside_pct": "Upside %", "hold_days": "Hold",
+                    "confidence_pct": "Conf %", "signal": "Signal",
+                })
+                st.dataframe(table_df, hide_index=True, width="stretch", alt=f"Ranked Top 10 stocks in {sector_name}")
+    else:
+        st.info(
+            f"Click **Analyze Top 10 in {sector_name}** above to score all 10 stocks with targets, "
+            "stop-loss, market caps, RSI, confidence %, and interactive candlestick charts."
+        )
+
+    st.markdown(f"#### All 10 stocks in {sector_name}")
+    rows_html = []
+    for idx, (sym, company_name, reason) in enumerate(meta["stocks"], start=1):
+        q = quotes.get(sym) or {}
+        price_txt = f"₹{float(q['price']):,.2f}" if q.get("price") is not None else "—"
+        as_of = f" · {q['as_of']}" if q.get("as_of") else ""
+        rows_html.append(
+            f"""
+            <div class="sa-sector-stock-row">
+              <div class="sa-sector-stock-left">
+                <div class="sa-sector-stock-name">#{idx} {escape(company_name)} <span style="color:#64748b;font-weight:600">· {escape(sym)}</span></div>
+                <div class="sa-sector-stock-reason">{escape(reason)}{escape(as_of)}</div>
+              </div>
+              <div class="sa-sector-stock-right">
+                <div class="sa-sector-stock-price">{escape(price_txt)}</div>
+                {_pct_pill_html(q.get('change_pct'))}
+              </div>
+            </div>
+            """
+        )
+    st.markdown("".join(rows_html), unsafe_allow_html=True)
+
+    wl_c1, wl_c2 = st.columns([2.2, 1.2], vertical_alignment="bottom")
+    with wl_c1:
+        pick = st.selectbox("Add a sector stock to Watchlist", list(sector_symbols), key=f"sec_detail_pick_{sector_name}")
+    with wl_c2:
+        if st.button(f"🔖 Watch {pick}", key=f"sec_detail_watch_{sector_name}", type="secondary", width="stretch"):
+            _save_to_watchlist(
+                stockagent_db,
+                pick,
+                COMPANY_DISPLAY_NAMES.get(pick, pick),
+                "STOCK",
+                notes=f"Sector Top 10: {sector_name}",
+                target_price=(quotes.get(pick) or {}).get("price"),
+            )
 
 
 def _render_sector_baskets(stockagent_db) -> None:
     st.markdown(
-        '<div class="sa-section-title">Sector-wise Top 5 Stocks</div>'
-        '<div class="sa-section-sub">Explore 12 focused Indian market themes — expand any sector to preview its Top 5 stocks or open the full view.</div>',
+        '<div class="sa-section-title">Sector-wise Stocks (12 Sectors × Top 10)</div>'
+        '<div class="sa-section-sub">Click any sector card button to open all 10 stocks and run full 12-factor analysis — or preview the Top 5 right in the grid.</div>',
         unsafe_allow_html=True,
     )
+    quotes = st.session_state.get("sector_basket_quotes") or {}
+    selected_sector = st.session_state.get("selected_sector")
+    if selected_sector and selected_sector in SECTOR_BASKETS:
+        _render_sector_detail_view(selected_sector, quotes, stockagent_db)
+        return
+
     all_sector_symbols = tuple(
-        sorted({sym for meta in SECTOR_TOP_5_BASKETS.values() for sym, _, _ in meta["stocks"]})
+        sorted({sym for meta in SECTOR_BASKETS.values() for sym, _, _ in meta["stocks"]})
     )
-    s_btn_col, s_info_col = st.columns([1.4, 2.6], vertical_alignment="center")
+    s_btn_col, s_info_col = st.columns([1.6, 2.4], vertical_alignment="center")
     with s_btn_col:
         if st.button("🔄 Load live sector prices", key="load_sector_quotes", type="secondary", width="stretch"):
-            with st.spinner("Fetching latest prices for 60 sector stocks..."):
+            with st.spinner(f"Fetching latest prices for {len(all_sector_symbols)} unique sector stocks..."):
                 try:
                     quotes = quick_quote_table(all_sector_symbols)
                     st.session_state["sector_basket_quotes"] = quotes
                     st.session_state["sector_basket_updated_at"] = datetime.now(IST).strftime("%d %b %Y, %I:%M %p IST")
                 except Exception as exc:
                     st.warning(f"Could not fetch sector quotes: {exc}")
-    quotes = st.session_state.get("sector_basket_quotes") or {}
     updated_at = st.session_state.get("sector_basket_updated_at")
     with s_info_col:
         if updated_at:
-            st.caption(f"Quotes loaded for {len(quotes)}/60 stocks · {updated_at} (Yahoo Finance, delayed)")
+            st.caption(
+                f"Quotes loaded for {len(quotes)}/{len(all_sector_symbols)} stocks · "
+                f"{updated_at} (Yahoo Finance, delayed)"
+            )
         else:
-            st.caption("Click **Load live sector prices** to fetch delayed NSE prices and 1D % changes for all 12 sectors.")
+            st.caption("Click **Load live sector prices** for delayed 1D changes across all 12 sectors, or click any sector below.")
 
-    sector_items = list(SECTOR_TOP_5_BASKETS.items())
+    analysis_cache = st.session_state.get("sector_analysis_cache") or {}
+    sector_items = list(SECTOR_BASKETS.items())
     for start in range(0, len(sector_items), 2):
         cols = st.columns(2)
         for col, (sector_name, meta) in zip(cols, sector_items[start:start + 2]):
             emoji = _SECTOR_EMOJIS.get(sector_name, "📊")
             accent = meta["accent"]
             bg = meta["bg"]
+            all_stocks = meta["stocks"]
+            top5 = all_stocks[:5]
             changes = [
                 float(quotes[sym]["change_pct"])
-                for sym, _, _ in meta["stocks"]
+                for sym, _, _ in all_stocks
                 if sym in quotes and quotes[sym].get("change_pct") is not None
             ]
             avg_pill = _pct_pill_html(sum(changes) / len(changes), prefix="Avg ") if changes else ""
+            analyzed = sector_name in analysis_cache and not analysis_cache[sector_name].empty
+            status_text = "10 stocks · Analyzed ✓" if analyzed else "10 curated stocks · Top 5 preview"
             with col:
                 st.markdown(
                     f"""
@@ -420,15 +597,22 @@ def _render_sector_baskets(stockagent_db) -> None:
                         </div>
                         {avg_pill}
                       </div>
-                      <div class="sa-sector-meta">Top 5 stocks</div>
-                      <div class="sa-sector-link">Explore sector →</div>
+                      <div class="sa-sector-meta">{escape(status_text)}</div>
                     </div>
                     """,
                     unsafe_allow_html=True,
                 )
-                with st.expander(f"Preview {sector_name} Top 5", expanded=False):
+                if st.button(
+                    f"Explore & Analyze Top 10 →",
+                    key=f"sec_open_{sector_name}",
+                    type="primary" if analyzed else "secondary",
+                    width="stretch",
+                ):
+                    st.session_state["selected_sector"] = sector_name
+                    st.rerun()
+                with st.expander(f"Preview Top 5 in {sector_name}", expanded=False):
                     rows_html = []
-                    for sym, company_name, reason in meta["stocks"]:
+                    for sym, company_name, reason in top5:
                         q = quotes.get(sym) or {}
                         price_txt = f"₹{float(q['price']):,.2f}" if q.get("price") is not None else "—"
                         rows_html.append(
@@ -446,7 +630,7 @@ def _render_sector_baskets(stockagent_db) -> None:
                             """
                         )
                     st.markdown("".join(rows_html), unsafe_allow_html=True)
-                    if st.button("View All →", key=f"sec_view_{sector_name}", width="stretch"):
+                    if st.button("Quick overview modal", key=f"sec_view_{sector_name}", width="stretch"):
                         _open_sector_dialog(sector_name, quotes, stockagent_db)
 
 
@@ -469,8 +653,8 @@ def _render_stocks_tab(stockagent_db) -> None:
           </div>
           <div class="sa-overview-tile">
             <div class="sa-overview-kicker">Sector explorer</div>
-            <div class="sa-overview-heading">12 Sectors × Top 5</div>
-            <div class="sa-overview-meta">Energy, PSU, Defence, Tech &amp; more</div>
+            <div class="sa-overview-heading">12 Sectors × Top 10</div>
+            <div class="sa-overview-meta">Click any sector to analyze</div>
           </div>
         </div>
         """,

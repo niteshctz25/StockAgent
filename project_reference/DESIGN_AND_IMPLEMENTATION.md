@@ -15,18 +15,22 @@ implementation already present, and the known next steps. Keep the root
 > `ui/market_intelligence.py` into two independent top-level navy-gradient tab
 > cards (**Stocks** vs **Mutual Funds**): Stocks features Top 10 cards (SVG
 > monogram avatars, live INR market cap via `stock_market_caps()`, KPIs,
-> `@st.dialog` 6-month candlestick chart), 12 Sector-wise Top 5 expandable cards
-> (`SECTOR_TOP_5_BASKETS`, 60 NSE tickers, batched `quick_quote_table()`,
-> `View All →` modal), bounded screener, and live NSE sector trends; Mutual
-> Funds covers 26/26 live-verified Direct Growth schemes (18 Equity + 4 Debt +
-> 4 Hybrid) with broad category filtering, risk badges, honest
-> `"Check AMC / Groww"` expense ratio label, NAV chart dialogs, and MFAPI
-> search. Added `app_migrations` (`schema.sql`), idempotent virtual-only
-> migration `clear_virtual_history_2026_12_21` and user-scoped
+> `@st.dialog` 6-month candlestick chart), 12 clickable Sector cards × 10
+> live-verified NSE tickers (`SECTOR_BASKETS`, 120 slots / 115 unique tickers;
+> `SECTOR_TOP_5_BASKETS` kept as Top 5 slice) with real `Explore & Analyze Top
+> 10 →` buttons opening an inline Sector Hero detail view (12-factor ranking
+> cached per sector, quick jump dropdown, `Refresh prices`, and Top 5 preview
+> expanders), bounded screener, and live NSE sector trends; Mutual Funds covers
+> 26/26 live-verified Direct Growth schemes (18 Equity + 4 Debt + 4 Hybrid)
+> with broad category filtering, risk badges, honest `"Check AMC / Groww"`
+> expense ratio label, NAV chart dialogs, and MFAPI search. Added
+> `app_migrations` (`schema.sql`), idempotent virtual-only migration
+> `clear_virtual_history_2026_12_21` and user-scoped
 > `clear_virtual_portfolio(user_id)` (`database.py`), plus a clean empty state
 > card and confirmation popover in `ui/virtual_portfolio.py`. QA passed:
-> 53 unit tests, 26/26 live MFAPI matches, `py_compile`, `config.toml`,
-> `git diff --check`, and browser visual QA (`1440×900`, `980×844`, `390×844`).
+> 54 unit tests, 120/120 live NSE sector tickers, 26/26 live MFAPI matches,
+> `py_compile`, `config.toml`, `git diff --check`, and browser visual QA
+> (`1440×900`, `980×844`, `390×844`, plus Defence detail flow).
 > Unresolved user action: GitHub Actions run `50858223740` connected to
 > PostgreSQL cleanly and failed only on `STOCKAGENT_USERNAME` secret format
 > (must be the 3–32 char `[a-z0-9._-]` login username).

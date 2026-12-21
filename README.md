@@ -17,11 +17,12 @@
   two independent tabs:
   - **Stocks:** **Top 10 Stocks** cards (SVG monogram logos, live INR market
     caps, target, stop-loss, upside %, RSI, hold days, confidence %, and a
-    `View Details` 6-month candlestick dialog), **12 Sector-wise Top 5**
-    expandable cards (Energy & Power, PSU, Defence, Banking & Financial Services,
-    IT & Technology, Infrastructure, Railway, Automobile & EV, Healthcare &
-    Pharmaceuticals, FMCG, Metal & Mining, Renewable Energy), bounded NSE
-    stock/ETF screener, and live NSE sector index trends.
+    `View Details` 6-month candlestick dialog), **12 clickable Sector cards × 10
+    stocks** (Energy & Power, PSU, Defence, Banking & Financial Services, IT &
+    Technology, Infrastructure, Railway, Automobile & EV, Healthcare &
+    Pharmaceuticals, FMCG, Metal & Mining, Renewable Energy — click any sector
+    to view all 10 stocks and run 12-factor ranking, or expand the Top 5
+    preview), bounded NSE stock/ETF screener, and live NSE sector index trends.
   - **Mutual Funds:** **26 curated Direct Plan Growth schemes** across **Equity**,
     **Debt**, and **Hybrid** categories with live MFAPI NAV history, risk badges,
     interactive NAV chart dialogs, `"Check AMC / Groww"` expense-ratio note, and
