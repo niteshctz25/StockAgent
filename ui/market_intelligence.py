@@ -137,8 +137,9 @@ def _save_to_watchlist(stockagent_db, symbol: str, name: str, asset_type: str, n
                 target_buy_price=target_price,
             )
             st.success(f"{symbol} saved to your watchlist.")
-        except Exception as exc:
-            st.warning(f"Could not save watchlist item: {exc}")
+        except Exception:
+            logging.exception("Could not save watchlist item")
+            st.warning("Could not save watchlist item right now. Please try again shortly.")
     else:
         st.info("Configure DATABASE_URL to persist watchlists across sessions.")
 

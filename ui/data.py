@@ -72,7 +72,12 @@ def mutual_fund_list():
 
 @st.cache_data(ttl=3600, max_entries=100)
 def mutual_fund_nav(code):
-    r = requests.get(f"https://api.mfapi.in/mf/{code}", timeout=30)
+    import re
+
+    clean_code = str(code or "").strip()
+    if not re.fullmatch(r"\d{1,10}", clean_code):
+        raise ValueError("Invalid mutual fund scheme code.")
+    r = requests.get(f"https://api.mfapi.in/mf/{clean_code}", timeout=30)
     r.raise_for_status()
     payload = r.json()
     if payload.get("status") != "SUCCESS" or not isinstance(payload.get("data"), list):
@@ -88,7 +93,13 @@ def mutual_fund_nav(code):
 
 @st.cache_data(ttl=300, max_entries=100)
 def stock_candles(symbol, period="6mo"):
-    return yf.download(f"{symbol}.NS", period=period, interval="1d", auto_adjust=True, progress=False)
+    import re
+
+    clean_symbol = str(symbol or "").strip().upper()
+    if not re.fullmatch(r"[A-Z0-9._-]{1,40}", clean_symbol):
+        raise ValueError("Invalid market symbol.")
+    safe_period = period if period in {"1mo", "3mo", "6mo", "1y", "2y"} else "6mo"
+    return yf.download(f"{clean_symbol}.NS", period=safe_period, interval="1d", auto_adjust=True, progress=False)
 
 
 @st.cache_data(ttl=300, max_entries=2)
@@ -115,8 +126,10 @@ def quick_quote_table(symbols):
 
 @st.cache_data(ttl=120, max_entries=100)
 def live_price_for_exchange(symbol: str, exchange: str = "NSE") -> float | None:
+    import re
+
     clean_symbol = str(symbol or "").strip().upper()
-    if not clean_symbol:
+    if not clean_symbol or not re.fullmatch(r"[A-Z0-9._-]{1,40}", clean_symbol):
         return None
     suffix = ".BO" if str(exchange or "NSE").upper() == "BSE" else ".NS"
     ticker = f"{clean_symbol}{suffix}"

@@ -1,12 +1,21 @@
 # StockAgent Complete Design Specification
 
-Last updated: 2026-12-21
+Last updated: 2026-12-25
 
 This document records the visual design and component specification as implemented.
 It is a recovery and maintenance reference. Update it whenever a color, font,
 size, spacing, border, route layout, state, or interaction changes.
 
-Current redesign note (2026-12-21): the authenticated shell removes the
+Current redesign note (2026-12-25): the top-right account area inside
+`floating-topbar` is now a pill-styled **`st.popover`** dropdown menu (white
+surface, `#DBE4F0` border, `999px` radius, sky-blue hover glow, closes on
+outside click, responsive across `1440px`, `980px` mobile Desktop-site, and
+`390px`) displaying the avatar/username header, **My Profile** (account info
+`@st.dialog` with role, risk profile, and IST timestamps), **Settings** (routes
+to Settings), and **Logout** (`@st.dialog("Confirm logout")` with `Cancel`,
+`Yes, log out`, and `Log out from all devices`).
+
+Prior redesign note (2026-12-21): the authenticated shell removes the
 redundant horizontal floating dock, keeps the sky-blue palette with subtle
 animated gradient background and drifting SVG financial motifs
 (`prefers-reduced-motion` safe), fixes right-edge clipping via intrinsic

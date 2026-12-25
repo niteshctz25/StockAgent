@@ -83,18 +83,25 @@ dashboard password when PostgreSQL is unavailable.
 
 ## Persistence and data flow
 
-The app initializes `schema.sql` at startup, authenticates users with bcrypt,
-and scopes user-owned database operations by the authenticated UUID. Upload
-Groww stock and mutual-fund statements in My Portfolio; saved imports remain
-separate per user and per asset type. Current P&L is calculated locally from
-the uploaded quantities and cost basis, with available Yahoo Finance prices
-and MFAPI NAVs refreshed on manual request or the scheduled weekday runs.
-AI reports include 1M/2M/3M/6M/1Y estimates and up to 10 non-held NSE research
-candidates. They use instrument names/symbols and public market indicators,
-not holdings quantities, cost basis, total portfolio values, or P&L. Virtual
-trading remains separate from real Groww holdings and never submits broker
-orders. Weekday reports are scheduled for 8:30 AM IST and 9:30 AM IST through
-GitHub Actions; scheduled execution may be delayed by GitHub. See
+The app initializes `schema.sql` at startup, authenticates users with bcrypt
+(with server-side sliding-window rate limiting and timing-safe checks), keeps
+users signed in across refreshes via opaque SHA-256-hashed PostgreSQL sessions
+(`user_sessions` + `SameSite=Lax` cookie, `Secure` on HTTPS), and scopes
+user-owned database operations by the authenticated UUID. The top-right account
+dropdown provides **My Profile**, **Settings**, and **Logout** (with
+confirmation and server-side revocation). Upload Groww stock and mutual-fund
+statements (up to 10 MB, validated against zip bombs) in My Portfolio; saved
+imports remain separate per user and per asset type. Current P&L is calculated
+locally from the uploaded quantities and cost basis, with available Yahoo
+Finance prices and MFAPI NAVs refreshed on manual request or the scheduled
+weekday runs. AI reports include 1M/2M/3M/6M/1Y estimates and up to 10 non-held
+NSE research candidates. They use instrument names/symbols and public market
+indicators, not holdings quantities, cost basis, total portfolio values, or P&L.
+Virtual trading remains strictly persisted in PostgreSQL (fails closed if DB is
+unavailable), separate from real Groww holdings, and never submits broker
+orders or deletes historical trades during startup migrations. Weekday reports
+are scheduled for 8:30 AM IST and 9:30 AM IST through GitHub Actions; scheduled
+execution may be delayed by GitHub. See
 [the architecture and implementation flow](project_reference/DESIGN_AND_IMPLEMENTATION.md)
 for limitations, QA status, and remaining hosted-database checks.
 

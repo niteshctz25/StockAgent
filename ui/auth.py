@@ -5,28 +5,59 @@ from pathlib import Path
 
 import streamlit as st
 
+from .session import (
+    apply_authenticated_profile,
+    client_ip_address,
+    client_user_agent,
+    flush_pending_cookie,
+    queue_set_session_cookie,
+)
+
 
 def _activate_user(stockagent_db, user_id: str) -> None:
     stockagent_db.touch_login(user_id)
     profile = stockagent_db.get_user_profile(user_id)
     if not profile:
         raise RuntimeError("The account could not be loaded after authentication.")
-    st.session_state["user_id"] = user_id
-    st.session_state["authenticated"] = True
-    st.session_state["username"] = profile["username"]
-    st.session_state["full_name"] = profile["full_name"]
-    st.session_state["risk_profile"] = profile.get("risk_profile", "MODERATE")
+    session_id = None
+    expires_at = None
+    if hasattr(stockagent_db, "create_user_session"):
+        session_info = stockagent_db.create_user_session(user_id, client_user_agent())
+        session_id = session_info["session_id"]
+        expires_at = session_info["expires_at"]
+        queue_set_session_cookie(session_info["token"], session_info["max_age_seconds"])
+    apply_authenticated_profile(
+        user_id,
+        profile,
+        session_id=session_id,
+        expires_at=expires_at,
+    )
     st.session_state["active_nav"] = "Dashboard"
-    st.session_state.pop("virtual_transactions", None)
-    st.session_state.pop("screener_scan_result", None)
-    st.session_state.pop("screener_scan_details", None)
-    st.session_state.pop("portfolio_refresh_notice", None)
-    st.session_state.pop("virtual_trade_notice", None)
-    st.session_state.pop("virtual_last_auto_analysis", None)
+    for transient_key in (
+        "virtual_transactions",
+        "virtual_fresh_quotes",
+        "virtual_fresh_quotes_at",
+        "virtual_price_notice",
+        "screener_scan_result",
+        "screener_scan_details",
+        "portfolio_refresh_notice",
+        "virtual_trade_notice",
+        "virtual_last_auto_analysis",
+        "selected_sector",
+        "sector_analysis_cache",
+        "sector_analysis_timestamps",
+        "auth_sign_in_password",
+        "auth_create_password",
+        "auth_confirm_password",
+        "auth_notice",
+        "auth_transient_error",
+    ):
+        st.session_state.pop(transient_key, None)
     st.rerun()
 
 
 def render_authentication(stockagent_db) -> None:
+    flush_pending_cookie()
     database_ready = bool(stockagent_db and stockagent_db.database_url())
     asset_path = Path(__file__).resolve().parents[1] / "static" / "login-illustration.svg"
     try:
@@ -340,15 +371,22 @@ def render_authentication(stockagent_db) -> None:
         <h1 class="auth-heading">Welcome back</h1>
         <p class="auth-subheading">Sign in to access your Command Centre</p>
         """, unsafe_allow_html=True)
+        auth_notice = st.session_state.pop("auth_notice", None)
+        if auth_notice:
+            st.info(auth_notice)
+        auth_transient = st.session_state.pop("auth_transient_error", None)
+        if auth_transient:
+            st.warning(auth_transient)
         if not database_ready:
             if st.session_state.get("database_status") == "PostgreSQL not configured":
                 st.error("Sign-in and account creation require PostgreSQL. Configure DATABASE_URL to continue.")
             else:
                 st.error("The PostgreSQL sign-in service is unavailable. Check the database driver and connection, then reload.")
 
+        client_ip = client_ip_address()
         sign_in_tab, create_account_tab = st.tabs(["Sign In", "Create Account"])
         with sign_in_tab:
-            with st.form("auth_sign_in_form", clear_on_submit=False):
+            with st.form("auth_sign_in_form", clear_on_submit=True):
                 sign_in_username = st.text_input("Username", key="auth_sign_in_username", max_chars=100)
                 sign_in_password = st.text_input(
                     "Password", type="password", key="auth_sign_in_password"
@@ -359,17 +397,31 @@ def render_authentication(stockagent_db) -> None:
                 )
             if sign_in_submitted:
                 try:
-                    user_id = stockagent_db.authenticate_user(sign_in_username, sign_in_password)
-                    if user_id:
-                        _activate_user(stockagent_db, user_id)
+                    rate_limited = (
+                        hasattr(stockagent_db, "is_auth_rate_limited")
+                        and stockagent_db.is_auth_rate_limited(sign_in_username, client_ip)
+                    )
+                    if rate_limited:
+                        st.error("Too many failed sign-in attempts. Please wait 15 minutes and try again.")
                     else:
-                        st.error("Username or password is incorrect.")
+                        user_id = stockagent_db.authenticate_user(sign_in_username, sign_in_password)
+                        if hasattr(stockagent_db, "record_auth_attempt"):
+                            try:
+                                stockagent_db.record_auth_attempt(
+                                    sign_in_username, client_ip, succeeded=bool(user_id), action="LOGIN"
+                                )
+                            except Exception:
+                                logging.warning("Could not record auth rate-limit event.")
+                        if user_id:
+                            _activate_user(stockagent_db, user_id)
+                        else:
+                            st.error("Username or password is incorrect.")
                 except Exception:
                     logging.exception("StockAgent sign-in failed")
                     st.error("Sign-in could not be completed. Check the database service and try again.")
 
         with create_account_tab:
-            with st.form("auth_create_account_form", clear_on_submit=False):
+            with st.form("auth_create_account_form", clear_on_submit=True):
                 full_name = st.text_input("Full name", key="auth_create_full_name", max_chars=150)
                 create_username = st.text_input(
                     "Username", key="auth_create_username", max_chars=32
@@ -396,10 +448,24 @@ def render_authentication(stockagent_db) -> None:
                     st.error("Enter your full name.")
                 else:
                     try:
-                        user_id = stockagent_db.register_user(
-                            create_username, full_name, create_password
+                        reg_limited = (
+                            hasattr(stockagent_db, "is_registration_rate_limited")
+                            and stockagent_db.is_registration_rate_limited(client_ip)
                         )
-                        _activate_user(stockagent_db, user_id)
+                        if reg_limited:
+                            st.error("Too many account creation attempts. Please wait and try again later.")
+                        else:
+                            user_id = stockagent_db.register_user(
+                                create_username, full_name, create_password
+                            )
+                            if hasattr(stockagent_db, "record_auth_attempt"):
+                                try:
+                                    stockagent_db.record_auth_attempt(
+                                        create_username, client_ip, succeeded=True, action="REGISTER"
+                                    )
+                                except Exception:
+                                    logging.warning("Could not record registration rate-limit event.")
+                            _activate_user(stockagent_db, user_id)
                     except ValueError as exc:
                         st.error(str(exc))
                     except Exception:

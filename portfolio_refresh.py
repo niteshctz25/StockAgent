@@ -93,7 +93,10 @@ def _load_mutual_fund_schemes() -> pd.DataFrame:
 
 
 def _mutual_fund_nav(code: str) -> tuple[float, dict[str, float]]:
-    response = requests.get(f"https://api.mfapi.in/mf/{code}", timeout=30)
+    clean_code = str(code or "").strip()
+    if not re.fullmatch(r"\d{1,10}", clean_code):
+        raise ValueError("Invalid mutual-fund scheme code.")
+    response = requests.get(f"https://api.mfapi.in/mf/{clean_code}", timeout=30)
     response.raise_for_status()
     payload = response.json()
     if payload.get("status") != "SUCCESS" or not isinstance(payload.get("data"), list):

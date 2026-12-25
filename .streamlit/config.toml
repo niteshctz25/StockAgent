@@ -24,3 +24,9 @@ linkColor = "#0284C7"
 
 [server]
 enableStaticServing = true
+enableXsrfProtection = true
+enableCORS = true
+maxUploadSize = 10
+
+[browser]
+gatherUsageStats = false

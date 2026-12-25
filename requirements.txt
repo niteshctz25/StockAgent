@@ -3,8 +3,8 @@ pandas==2.3.3
 numpy==2.5.5
 pyarrow==23.0.1
 protobuf==5.29.6
-certifi==2025.11.12
-curl-cffi==0.14.0
+certifi>=2026.10.19
+curl-cffi>=0.15.0
 yfinance==0.2.66
 requests
 openpyxl

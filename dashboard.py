@@ -14,16 +14,34 @@ from ui.data import live_prices
 from ui.layout import render_shell
 from ui.market_intelligence import render_market_intelligence
 from ui.portfolio import render_portfolio_imports
+from ui.session import (
+    apply_authenticated_profile,
+    clear_auth_session_state,
+    client_user_agent,
+    queue_clear_session_cookie,
+    queue_set_session_cookie,
+    read_session_cookie,
+)
 from ui.virtual_portfolio import render_virtual_portfolio
 
 
 load_dotenv()
 
+_VALID_NAV_ROUTES = {
+    "Dashboard",
+    "My Portfolio",
+    "Virtual Portfolio",
+    "Market Intelligence",
+    "Watchlist",
+    "Settings",
+}
 st.session_state.setdefault("active_nav", "Dashboard")
 if st.session_state["active_nav"] in {"Stocks", "ETFs"}:
     st.session_state["active_nav"] = "Market Intelligence"
 elif st.session_state["active_nav"] == "Mutual Funds":
     st.session_state["active_nav"] = "My Portfolio"
+elif st.session_state["active_nav"] not in _VALID_NAV_ROUTES:
+    st.session_state["active_nav"] = "Dashboard"
 st.set_page_config(
     page_title="StockAgent | Command Centre",
     page_icon=":material/query_stats:",
@@ -89,6 +107,7 @@ except Exception:
     st.session_state["database_status"] = "Database unavailable"
 
 
+db_ready = bool(stockagent_db and stockagent_db.database_url())
 user_id = st.session_state.get("user_id")
 try:
     uuid.UUID(str(user_id))
@@ -99,27 +118,107 @@ except (ValueError, TypeError, AttributeError):
     st.session_state.pop("risk_profile", None)
     user_id = None
 
-if user_id:
-    if not stockagent_db or not stockagent_db.database_url():
-        st.session_state.pop("user_id", None)
-        user_id = None
-    else:
+session_transient_warning = None
+
+# 1. Restore persistent server-side session from browser cookie after refresh / new tab
+if not user_id and db_ready and hasattr(stockagent_db, "validate_user_session"):
+    cookie_token = read_session_cookie()
+    if cookie_token:
         try:
-            profile = stockagent_db.get_user_profile(user_id)
-            if profile:
-                st.session_state["username"] = profile["username"]
-                st.session_state["full_name"] = profile["full_name"]
-                st.session_state["risk_profile"] = profile.get("risk_profile", "MODERATE")
+            session_info = stockagent_db.validate_user_session(cookie_token)
+            if session_info:
+                active_token = cookie_token
+                active_session_id = session_info["session_id"]
+                active_expires_at = session_info["expires_at"]
+                if session_info.get("should_rotate") and hasattr(stockagent_db, "rotate_user_session"):
+                    rotated = stockagent_db.rotate_user_session(cookie_token, client_user_agent())
+                    if rotated:
+                        active_token = rotated["token"]
+                        active_session_id = rotated["session_id"]
+                        active_expires_at = rotated["expires_at"]
+                        queue_set_session_cookie(active_token, rotated["max_age_seconds"])
+                st.session_state["_sa_session_token"] = active_token
+                apply_authenticated_profile(
+                    session_info["user_id"],
+                    session_info["profile"],
+                    session_id=active_session_id,
+                    expires_at=active_expires_at,
+                )
+                user_id = session_info["user_id"]
             else:
-                st.session_state.pop("user_id", None)
-                st.session_state.pop("username", None)
-                st.session_state.pop("full_name", None)
-                st.session_state.pop("risk_profile", None)
-                user_id = None
+                # Server explicitly confirmed token is expired or revoked
+                queue_clear_session_cookie()
+                if st.session_state.pop("_sa_just_logged_out", False):
+                    st.session_state["auth_notice"] = "You have been signed out safely."
+                else:
+                    st.session_state["auth_notice"] = "Your session expired or was signed out. Please sign in again."
         except Exception:
-            logging.exception("Could not verify the active StockAgent session")
-            st.session_state.pop("user_id", None)
+            # Temporary DB/network hiccup: preserve cookie so the next refresh can restore it
+            logging.warning("Transient error validating persistent session cookie.")
+            st.session_state["auth_transient_error"] = (
+                "Temporary database connection issue while restoring your session. "
+                "Your sign-in cookie was kept — please reload in a moment."
+            )
+
+# 2. Verify active in-memory session against server without force-logging out on transient errors
+elif user_id:
+    if not db_ready:
+        # Fail closed when database is completely unconfigured
+        if st.session_state.get("database_status") == "PostgreSQL not configured":
+            clear_auth_session_state()
             user_id = None
+        else:
+            session_transient_warning = (
+                "Temporary database connection issue. Keeping your current session active "
+                "until PostgreSQL reconnects; writes are paused until then."
+            )
+    else:
+        session_token = st.session_state.get("_sa_session_token")
+        if session_token and hasattr(stockagent_db, "validate_user_session"):
+            try:
+                session_info = stockagent_db.validate_user_session(session_token)
+                if session_info and session_info["user_id"] == str(user_id):
+                    apply_authenticated_profile(
+                        session_info["user_id"],
+                        session_info["profile"],
+                        session_id=session_info["session_id"],
+                        expires_at=session_info["expires_at"],
+                    )
+                    if session_info.get("should_rotate") and hasattr(stockagent_db, "rotate_user_session"):
+                        rotated = stockagent_db.rotate_user_session(session_token, client_user_agent())
+                        if rotated:
+                            queue_set_session_cookie(rotated["token"], rotated["max_age_seconds"])
+                            st.session_state["session_id"] = rotated["session_id"]
+                            st.session_state["session_expires_at"] = rotated["expires_at"]
+                else:
+                    clear_auth_session_state()
+                    queue_clear_session_cookie()
+                    st.session_state["auth_notice"] = "Your session expired or was revoked. Please sign in again."
+                    user_id = None
+            except Exception:
+                # Transient network/DB error: keep existing authenticated session
+                logging.warning("Transient error re-validating active StockAgent session.")
+                session_transient_warning = (
+                    "Temporary connection issue verifying your session — you remain signed in."
+                )
+        else:
+            try:
+                profile = stockagent_db.get_user_profile(user_id)
+                if profile:
+                    apply_authenticated_profile(user_id, profile)
+                else:
+                    clear_auth_session_state()
+                    user_id = None
+            except Exception:
+                # Preserve session on transient DB hiccup when profile was previously verified
+                logging.warning("Transient error loading active user profile.")
+                if st.session_state.get("username"):
+                    session_transient_warning = (
+                        "Temporary connection issue refreshing your profile — you remain signed in."
+                    )
+                else:
+                    clear_auth_session_state()
+                    user_id = None
 
 if not user_id:
     render_authentication(stockagent_db)
@@ -128,8 +227,9 @@ if not user_id:
 if "database_status" not in st.session_state:
     st.session_state["database_status"] = "PostgreSQL ready"
 
-
-category = render_shell()
+category = render_shell(stockagent_db)
+if session_transient_warning:
+    st.warning(session_transient_warning, icon=":material/wifi_off:")
 
 if category == "Dashboard":
     render_dashboard(stockagent_db)

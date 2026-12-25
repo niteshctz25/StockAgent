@@ -582,6 +582,194 @@ class DashboardPerformanceTests(unittest.TestCase):
         self.assertIn("Price source", holdings_df.columns)
         self.assertTrue((holdings_df["Price source"] == "Yahoo Finance").all())
 
+    def test_cookie_session_restores_user_on_cold_load_and_rotates_token(self):
+        restored_user_id = str(uuid.uuid4())
+        valid_token = "A" * 43
+        rotated_token = "B" * 43
+        stub_database = types.ModuleType("database")
+        stub_database.database_url = lambda: "postgresql://test"
+        stub_database.init_database = lambda: None
+        stub_database.validate_user_session = Mock(return_value={
+            "session_id": "sess-1",
+            "user_id": restored_user_id,
+            "created_at": pd.Timestamp("2026-12-20T00:00:00Z"),
+            "last_seen_at": pd.Timestamp("2026-12-24T00:00:00Z"),
+            "expires_at": pd.Timestamp("2027-01-05T00:00:00Z"),
+            "should_rotate": True,
+            "profile": {
+                "username": "nitesh",
+                "full_name": "Nitesh",
+                "risk_profile": "MODERATE",
+                "role": "USER",
+                "created_at": pd.Timestamp("2026-12-01T00:00:00Z"),
+                "last_login_at": pd.Timestamp("2026-12-24T00:00:00Z"),
+            },
+        })
+        stub_database.rotate_user_session = Mock(return_value={
+            "session_id": "sess-2",
+            "user_id": restored_user_id,
+            "token": rotated_token,
+            "expires_at": pd.Timestamp("2027-01-07T00:00:00Z"),
+            "max_age_seconds": 14 * 86400,
+        })
+        stub_database.get_user_profile = lambda user_id: {
+            "username": "nitesh",
+            "full_name": "Nitesh",
+            "risk_profile": "MODERATE",
+            "role": "USER",
+        }
+        stub_database.get_user_portfolio_imports = lambda user_id: {}
+        stub_database.get_virtual_positions = lambda user_id: []
+        stub_database.get_virtual_transactions = lambda user_id: []
+        stub_database.get_watchlist = lambda user_id: []
+
+        with (
+            patch.dict(sys.modules, {"database": stub_database}),
+            patch("ui.session.read_session_cookie", return_value=valid_token),
+            patch("ui.session.flush_pending_cookie") as flush_cookie,
+            patch.object(market_data.yf, "download", return_value=pd.DataFrame()),
+        ):
+            app = AppTest.from_file(
+                str(Path(__file__).resolve().parents[1] / "dashboard.py")
+            )
+            app.run(timeout=30)
+
+        self.assertFalse(app.exception, app.exception)
+        stub_database.validate_user_session.assert_called_once_with(valid_token)
+        stub_database.rotate_user_session.assert_called_once()
+        flush_cookie.assert_called_once()
+        self.assertEqual(app.session_state["user_id"], restored_user_id)
+        self.assertEqual(app.session_state["_sa_session_token"], rotated_token)
+        self.assertEqual(app.session_state["active_nav"], "Dashboard")
+
+    def test_transient_db_error_does_not_logout_active_session(self):
+        active_user_id = str(uuid.uuid4())
+        stub_database = types.ModuleType("database")
+        stub_database.database_url = lambda: "postgresql://test"
+        stub_database.init_database = lambda: None
+        stub_database.get_user_profile = Mock(side_effect=RuntimeError("temporary pool timeout"))
+        stub_database.get_user_portfolio_imports = lambda user_id: {}
+        stub_database.get_virtual_positions = lambda user_id: []
+        stub_database.get_virtual_transactions = lambda user_id: []
+        stub_database.get_watchlist = lambda user_id: []
+
+        with (
+            patch.dict(sys.modules, {"database": stub_database}),
+            patch.object(market_data.yf, "download", return_value=pd.DataFrame()),
+        ):
+            app = AppTest.from_file(
+                str(Path(__file__).resolve().parents[1] / "dashboard.py")
+            )
+            app.session_state["user_id"] = active_user_id
+            app.session_state["authenticated"] = True
+            app.session_state["username"] = "nitesh"
+            app.session_state["full_name"] = "Nitesh"
+            app.run(timeout=30)
+
+        self.assertFalse(app.exception, app.exception)
+        self.assertEqual(app.session_state["user_id"], active_user_id)
+        self.assertTrue(any("you remain signed in" in w.value for w in app.warning))
+
+    def test_rate_limited_login_blocks_authentication(self):
+        stub_database = types.ModuleType("database")
+        stub_database.database_url = lambda: "postgresql://test"
+        stub_database.init_database = lambda: None
+        stub_database.is_auth_rate_limited = Mock(return_value=True)
+        stub_database.authenticate_user = Mock(return_value=None)
+        stub_database.record_auth_attempt = Mock()
+
+        with (
+            patch.dict(sys.modules, {"database": stub_database}),
+            patch("ui.session.read_session_cookie", return_value=None),
+        ):
+            app = AppTest.from_file(
+                str(Path(__file__).resolve().parents[1] / "dashboard.py")
+            )
+            app.run(timeout=30)
+            self.assertFalse(app.exception, app.exception)
+            app.text_input(key="auth_sign_in_username").set_value("nitesh")
+            app.text_input(key="auth_sign_in_password").set_value("WrongPassword123")
+            app.button(key="FormSubmitter:auth_sign_in_form-Unlock Dashboard →").click().run(timeout=30)
+
+        self.assertFalse(app.exception, app.exception)
+        stub_database.is_auth_rate_limited.assert_called_once()
+        stub_database.authenticate_user.assert_not_called()
+        self.assertTrue(any("Too many failed sign-in attempts" in err.value for err in app.error))
+
+    def test_profile_menu_opens_settings_and_logout_dialog_revokes_session(self):
+        uid = str(uuid.uuid4())
+        tok = "C" * 43
+        stub_database = types.ModuleType("database")
+        stub_database.database_url = lambda: "postgresql://test"
+        stub_database.init_database = lambda: None
+        stub_database.get_user_profile = lambda user_id: {
+            "username": "nitesh",
+            "full_name": "Nitesh",
+            "risk_profile": "MODERATE",
+            "role": "USER",
+            "created_at": pd.Timestamp("2026-12-01T00:00:00Z"),
+            "last_login_at": pd.Timestamp("2026-12-24T00:00:00Z"),
+        }
+        stub_database.get_user_portfolio_imports = lambda user_id: {}
+        stub_database.get_virtual_positions = lambda user_id: []
+        stub_database.get_virtual_transactions = lambda user_id: []
+        stub_database.get_watchlist = lambda user_id: []
+        stub_database.revoke_user_session = Mock(return_value=True)
+
+        with (
+            patch.dict(sys.modules, {"database": stub_database}),
+            patch("ui.session.read_session_cookie", return_value=tok),
+            patch("ui.session.flush_pending_cookie"),
+            patch.object(market_data.yf, "download", return_value=pd.DataFrame()),
+        ):
+            app = AppTest.from_file(
+                str(Path(__file__).resolve().parents[1] / "dashboard.py")
+            )
+            app.session_state["user_id"] = uid
+            app.session_state["_sa_session_token"] = tok
+            app.session_state["active_nav"] = "Dashboard"
+            app.run(timeout=30)
+
+            self.assertFalse(app.exception, app.exception)
+            self.assertTrue(any(b.key == "topbar_menu_profile" for b in app.button))
+            self.assertTrue(any(b.key == "topbar_menu_settings" for b in app.button))
+            self.assertTrue(any(b.key == "topbar_menu_logout" for b in app.button))
+
+            # Navigate to Settings via profile menu
+            app.button(key="topbar_menu_settings").click().run(timeout=30)
+            self.assertFalse(app.exception, app.exception)
+            self.assertEqual(app.session_state["active_nav"], "Settings")
+
+            # Open logout confirmation dialog and confirm logout
+            app.button(key="topbar_menu_logout").click().run(timeout=30)
+            self.assertFalse(app.exception, app.exception)
+            app.button(key="logout_dlg_confirm").click().run(timeout=30)
+
+        self.assertFalse(app.exception, app.exception)
+        stub_database.revoke_user_session.assert_called_once_with(tok)
+        self.assertNotIn("user_id", app.session_state)
+
+    def test_virtual_portfolio_fails_closed_when_database_missing(self):
+        import ui.virtual_portfolio as vp
+
+        stub_database = types.ModuleType("database")
+        stub_database.database_url = lambda: ""
+
+        def _script():
+            import streamlit as st
+            from ui.virtual_portfolio import render_virtual_portfolio
+            render_virtual_portfolio(st.session_state["_db"])
+
+        app = AppTest.from_function(_script)
+        app.session_state["_db"] = stub_database
+        app.session_state["user_id"] = str(uuid.uuid4())
+        app.run(timeout=30)
+
+        self.assertFalse(app.exception, app.exception)
+        self.assertTrue(any("requires a connected PostgreSQL database" in e.value for e in app.error))
+        self.assertNotIn("virtual_transactions", app.session_state)
+        self.assertFalse(hasattr(vp, "_positions_from_local_transactions"))
+
 
 if __name__ == "__main__":
     unittest.main()

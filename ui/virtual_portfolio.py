@@ -47,38 +47,6 @@ def _fetch_batched_prices(positions) -> dict[tuple[str, str], float]:
         return {}
 
 
-def _positions_from_local_transactions(transactions: list[dict]) -> list[dict]:
-    qty_by_symbol: dict[tuple[str, str], float] = {}
-    cost_by_symbol: dict[tuple[str, str], float] = {}
-    for tx in transactions:
-        symbol = tx.get("symbol") or tx.get("stock_symbol", "")
-        key = (symbol, tx["exchange"])
-        if tx["transaction_type"] == "BUY":
-            qty_by_symbol[key] = qty_by_symbol.get(key, 0.0) + float(tx["quantity"])
-            cost_by_symbol[key] = cost_by_symbol.get(key, 0.0) + (
-                float(tx["quantity"]) * float(tx["price"])
-                + float(tx["brokerage"]) + float(tx["other_charges"])
-            )
-        else:
-            old_qty = qty_by_symbol.get(key, 0.0)
-            old_cost = cost_by_symbol.get(key, 0.0)
-            sell_qty = float(tx["quantity"])
-            allocated = old_cost * (sell_qty / old_qty) if old_qty else 0.0
-            qty_by_symbol[key] = max(0.0, old_qty - sell_qty)
-            cost_by_symbol[key] = max(0.0, old_cost - allocated)
-    return [
-        {
-            "symbol": key[0],
-            "stock_name": key[0],
-            "exchange": key[1],
-            "remaining_quantity": qty,
-            "cost_basis": cost_by_symbol[key],
-        }
-        for key, qty in qty_by_symbol.items()
-        if qty > 1e-9
-    ]
-
-
 def render_virtual_portfolio(stockagent_db) -> None:
     st.subheader("Virtual Portfolio", divider="blue")
     st.caption("Paper trading only — virtual transactions never place Groww or brokerage orders.")
@@ -116,23 +84,25 @@ def render_virtual_portfolio(stockagent_db) -> None:
             unsafe_allow_html=True,
         )
 
-    if "virtual_transactions" not in st.session_state:
-        st.session_state.virtual_transactions = []
-
     use_database = bool(stockagent_db and stockagent_db.database_url() and st.session_state.get("user_id"))
+    if not use_database:
+        st.error(
+            "Virtual Portfolio requires a connected PostgreSQL database so your simulated "
+            "trades are saved permanently across refreshes and future sessions. "
+            "Temporary in-memory saving is disabled to prevent data loss.",
+            icon=":material/database_off:",
+        )
+        return
+
     virtual_positions = []
     virtual_transactions = []
-    if use_database:
-        try:
-            virtual_positions = stockagent_db.get_virtual_positions(st.session_state["user_id"])
-            virtual_transactions = stockagent_db.get_virtual_transactions(st.session_state["user_id"])
-        except Exception:
-            logging.exception("Could not load the virtual portfolio")
-            st.error("The virtual portfolio could not be loaded. Please try again later.")
-            st.stop()
-    else:
-        virtual_transactions = st.session_state.virtual_transactions
-        virtual_positions = _positions_from_local_transactions(virtual_transactions)
+    try:
+        virtual_positions = stockagent_db.get_virtual_positions(st.session_state["user_id"])
+        virtual_transactions = stockagent_db.get_virtual_transactions(st.session_state["user_id"])
+    except Exception:
+        logging.exception("Could not load the virtual portfolio")
+        st.error("Your virtual portfolio could not be loaded from PostgreSQL right now. Existing records are safe — please try again shortly.")
+        st.stop()
 
     quote_map = _fetch_batched_prices(virtual_positions)
     fresh_quotes = st.session_state.get("virtual_fresh_quotes") or {}
@@ -240,28 +210,20 @@ def render_virtual_portfolio(stockagent_db) -> None:
                     disabled=not confirm_clear,
                     width="stretch",
                 ):
-                    if use_database:
-                        try:
-                            deleted = stockagent_db.clear_virtual_portfolio(st.session_state["user_id"])
-                            st.session_state.virtual_transactions = []
-                            st.session_state.pop("virtual_last_auto_analysis", None)
-                            st.session_state.pop("virtual_fresh_quotes", None)
-                            st.session_state.pop("virtual_fresh_quotes_at", None)
-                            st.session_state["virtual_trade_notice"] = (
-                                f"Virtual history cleared ({deleted.get('transactions_deleted', 0)} transaction(s), "
-                                f"{deleted.get('positions_deleted', 0)} position(s) removed)."
-                            )
-                            st.rerun()
-                        except Exception:
-                            logging.exception("Could not clear virtual portfolio history")
-                            st.error("Could not clear virtual history. Please try again later.")
-                    else:
-                        st.session_state.virtual_transactions = []
+                    try:
+                        deleted = stockagent_db.clear_virtual_portfolio(st.session_state["user_id"])
+                        st.session_state.pop("virtual_transactions", None)
                         st.session_state.pop("virtual_last_auto_analysis", None)
                         st.session_state.pop("virtual_fresh_quotes", None)
                         st.session_state.pop("virtual_fresh_quotes_at", None)
-                        st.session_state["virtual_trade_notice"] = "Local virtual history cleared."
+                        st.session_state["virtual_trade_notice"] = (
+                            f"Virtual history cleared ({deleted.get('transactions_deleted', 0)} transaction(s), "
+                            f"{deleted.get('positions_deleted', 0)} position(s) removed)."
+                        )
                         st.rerun()
+                    except Exception:
+                        logging.exception("Could not clear virtual portfolio history")
+                        st.error("Could not clear virtual history. Please try again later.")
 
         a1, a2, a3, a4 = st.columns(4)
         a1.metric("Virtual investment", f"₹{invested:,.0f}", border=True)
@@ -395,45 +357,30 @@ def render_virtual_portfolio(stockagent_db) -> None:
                         "hold_days": hold_text,
                         "why_choose": why_text,
                     }
-                    if use_database:
-                        try:
-                            stockagent_db.virtual_buy(
-                                st.session_state["user_id"],
-                                auto_symbol,
-                                auto_symbol,
-                                auto_exchange,
-                                today_ist,
-                                qty_val,
-                                fetched_price,
-                                0.0,
-                                0.0,
-                                combined_note[:2000],
-                            )
-                            st.session_state["virtual_last_auto_analysis"] = summary_payload
-                            st.session_state["virtual_trade_notice"] = (
-                                f"Auto paper purchase executed: {qty_val:g} × {auto_symbol} "
-                                f"@ ₹{fetched_price:,.2f} (total ₹{total_cost:,.2f})."
-                            )
-                            st.rerun()
-                        except ValueError as exc:
-                            st.error(f"Auto paper purchase failed: {exc}")
-                        except Exception:
-                            logging.exception("Auto virtual purchase could not be saved")
-                            st.error("Auto paper purchase could not be saved. Please try again later.")
-                    else:
-                        st.session_state.virtual_transactions.append({
-                            "symbol": auto_symbol, "stock_name": auto_symbol, "exchange": auto_exchange,
-                            "transaction_type": "BUY", "transaction_date": today_ist,
-                            "quantity": qty_val, "price": fetched_price,
-                            "brokerage": 0.0, "other_charges": 0.0,
-                            "notes": combined_note[:2000], "allocated_cost_basis": None, "realized_pnl": None,
-                        })
+                    try:
+                        stockagent_db.virtual_buy(
+                            st.session_state["user_id"],
+                            auto_symbol,
+                            auto_symbol,
+                            auto_exchange,
+                            today_ist,
+                            qty_val,
+                            fetched_price,
+                            0.0,
+                            0.0,
+                            combined_note[:2000],
+                        )
                         st.session_state["virtual_last_auto_analysis"] = summary_payload
                         st.session_state["virtual_trade_notice"] = (
-                            f"Auto paper purchase saved locally: {qty_val:g} × {auto_symbol} "
+                            f"Auto paper purchase saved to database: {qty_val:g} × {auto_symbol} "
                             f"@ ₹{fetched_price:,.2f} (total ₹{total_cost:,.2f})."
                         )
                         st.rerun()
+                    except ValueError as exc:
+                        st.error(f"Auto paper purchase failed: {exc}")
+                    except Exception:
+                        logging.exception("Auto virtual purchase could not be saved")
+                        st.error("Auto paper purchase could not be saved to PostgreSQL. Please try again later.")
 
         with st.expander("Manual buy entry (custom price or date)", False):
             with st.form("virtual_buy_form"):
@@ -458,34 +405,21 @@ def render_virtual_portfolio(stockagent_db) -> None:
                 else:
                     gross = float(quantity) * float(purchase_price)
                     total = gross + float(brokerage) + float(other_charges)
-                    if use_database:
-                        try:
-                            stockagent_db.virtual_buy(
-                                st.session_state["user_id"], symbol, symbol, exchange,
-                                purchase_date, float(quantity), float(purchase_price),
-                                float(brokerage), float(other_charges), notes,
-                            )
-                            st.session_state["virtual_trade_notice"] = (
-                                f"Virtual purchase saved: {quantity:g} × {symbol} for ₹{total:,.2f}"
-                            )
-                            st.rerun()
-                        except ValueError as exc:
-                            st.error(f"Virtual purchase failed: {exc}")
-                        except Exception:
-                            logging.exception("Virtual purchase could not be saved")
-                            st.error("Virtual purchase could not be saved. Please try again later.")
-                    else:
-                        st.session_state.virtual_transactions.append({
-                            "symbol": symbol, "stock_name": symbol, "exchange": exchange,
-                            "transaction_type": "BUY", "transaction_date": purchase_date,
-                            "quantity": float(quantity), "price": float(purchase_price),
-                            "brokerage": float(brokerage), "other_charges": float(other_charges),
-                            "notes": notes or None, "allocated_cost_basis": None, "realized_pnl": None,
-                        })
+                    try:
+                        stockagent_db.virtual_buy(
+                            st.session_state["user_id"], symbol, symbol, exchange,
+                            purchase_date, float(quantity), float(purchase_price),
+                            float(brokerage), float(other_charges), notes,
+                        )
                         st.session_state["virtual_trade_notice"] = (
-                            f"Virtual purchase saved locally: {quantity:g} × {symbol} for ₹{total:,.2f}"
+                            f"Virtual purchase saved: {quantity:g} × {symbol} for ₹{total:,.2f}"
                         )
                         st.rerun()
+                    except ValueError as exc:
+                        st.error(f"Virtual purchase failed: {exc}")
+                    except Exception:
+                        logging.exception("Virtual purchase could not be saved")
+                        st.error("Virtual purchase could not be saved. Please try again later.")
 
     with sell_tab:
         if virtual_positions:
@@ -527,39 +461,21 @@ def render_virtual_portfolio(stockagent_db) -> None:
                 confirm_sell = st.form_submit_button("Confirm Virtual Sell", type="primary", width="stretch")
 
             if confirm_sell:
-                if use_database:
-                    try:
-                        stockagent_db.virtual_sell(
-                            st.session_state["user_id"], position["symbol"], position["exchange"],
-                            sell_date, float(sell_qty), float(sell_price),
-                            float(sell_charges), float(sell_other_charges), sell_notes,
-                        )
-                        st.session_state["virtual_trade_notice"] = (
-                            f"Virtual sale saved: {sell_qty:g} × {position['symbol']}"
-                        )
-                        st.rerun()
-                    except ValueError as exc:
-                        st.error(f"Virtual sale failed: {exc}")
-                    except Exception:
-                        logging.exception("Virtual sale could not be saved")
-                        st.error("Virtual sale could not be saved. Please try again later.")
-                else:
-                    allocated_cost = avg_cost * float(sell_qty)
-                    realized = float(sell_qty) * float(sell_price) - allocated_cost - float(sell_charges) - float(sell_other_charges)
-                    st.session_state.virtual_transactions.append({
-                        "symbol": position["symbol"], "stock_name": position["stock_name"],
-                        "exchange": position["exchange"], "transaction_type": "SELL",
-                        "transaction_date": sell_date, "quantity": float(sell_qty),
-                        "price": float(sell_price), "brokerage": float(sell_charges),
-                        "other_charges": float(sell_other_charges),
-                        "notes": sell_notes or None,
-                        "allocated_cost_basis": allocated_cost,
-                        "realized_pnl": realized,
-                    })
+                try:
+                    stockagent_db.virtual_sell(
+                        st.session_state["user_id"], position["symbol"], position["exchange"],
+                        sell_date, float(sell_qty), float(sell_price),
+                        float(sell_charges), float(sell_other_charges), sell_notes,
+                    )
                     st.session_state["virtual_trade_notice"] = (
-                        f"Virtual sale saved locally: {sell_qty:g} × {position['symbol']}"
+                        f"Virtual sale saved: {sell_qty:g} × {position['symbol']}"
                     )
                     st.rerun()
+                except ValueError as exc:
+                    st.error(f"Virtual sale failed: {exc}")
+                except Exception:
+                    logging.exception("Virtual sale could not be saved")
+                    st.error("Virtual sale could not be saved. Please try again later.")
         else:
             st.info("No active virtual holdings available to sell.")
 

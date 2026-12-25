@@ -179,3 +179,44 @@ CREATE TABLE IF NOT EXISTS app_migrations (
     migration_key VARCHAR(100) PRIMARY KEY,
     applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+ALTER TABLE users
+    ADD COLUMN IF NOT EXISTS role VARCHAR(20) NOT NULL DEFAULT 'USER';
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'chk_users_role'
+          AND conrelid = 'users'::regclass
+    ) THEN
+        ALTER TABLE users
+            ADD CONSTRAINT chk_users_role CHECK (role IN ('USER', 'ADMIN'));
+    END IF;
+END $$;
+
+CREATE TABLE IF NOT EXISTS user_sessions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    token_hash CHAR(64) NOT NULL UNIQUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    expires_at TIMESTAMPTZ NOT NULL,
+    revoked_at TIMESTAMPTZ,
+    user_agent_hash CHAR(64)
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_sessions_user_expires
+    ON user_sessions(user_id, expires_at DESC);
+CREATE INDEX IF NOT EXISTS idx_user_sessions_expires
+    ON user_sessions(expires_at);
+
+CREATE TABLE IF NOT EXISTS auth_attempts (
+    id BIGSERIAL PRIMARY KEY,
+    attempt_key VARCHAR(128) NOT NULL,
+    attempted_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    succeeded BOOLEAN NOT NULL DEFAULT FALSE
+);
+
+CREATE INDEX IF NOT EXISTS idx_auth_attempts_key_time
+    ON auth_attempts(attempt_key, attempted_at DESC);

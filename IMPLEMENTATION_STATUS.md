@@ -1,6 +1,6 @@
 # StockAgent Implementation Status
 
-Last updated: 2026-12-21
+Last updated: 2026-12-25
 
 This file is the project handoff record. Update it after every implementation session:
 
@@ -10,6 +10,41 @@ This file is the project handoff record. Update it after every implementation se
 4. Do not overwrite older session entries. Add a new dated entry at the top.
 The newest dated section is authoritative; older dated sections preserve the
 project state at the time and may be superseded by later implementation.
+
+## 2026-12-25 Security audit, Virtual Portfolio persistence fix, persistent sessions & profile dropdown
+
+### Completed
+
+- **Virtual Portfolio data-loss root cause fixed (`database.py`, `ui/virtual_portfolio.py`):**
+  - Removed the destructive `DELETE FROM virtual_transactions` and `DELETE FROM virtual_positions` startup migration from `_apply_one_time_migrations(conn)` (replaced with non-destructive guard `preserve_virtual_portfolio_guard_2026_12_25`). Existing virtual portfolio rows are never deleted or reset on startup, deploys, or scheduled `morning_refresh.py` runs.
+  - Hardened `_get_connection_pool()` with `check=ConnectionPool.check_connection`, `max_idle=300`, and `reconnect_timeout=30` to avoid stale idle connections on serverless PostgreSQL (Neon).
+  - Removed all ephemeral in-memory `st.session_state.virtual_transactions` fallback paths (manual buy, auto-buy, sell, clear) and unused `_positions_from_local_transactions()`; Virtual Portfolio now **fails closed** when PostgreSQL is unavailable so paper trades can never appear saved in temporary memory and vanish later.
+- **Auto-logout on refresh fixed with persistent server-side sessions (`schema.sql`, `database.py`, `ui/session.py`, `dashboard.py`, `ui/auth.py`):**
+  - Added additive-only tables `user_sessions` (opaque SHA-256-hashed 256-bit random tokens, `expires_at`, `last_seen_at`, `revoked_at`, `user_agent_hash`) and `auth_attempts` (hashed rate-limit events), plus `users.role` (`USER`/`ADMIN`). Zero `DELETE`/`DROP`/`TRUNCATE` against user or portfolio tables.
+  - Added `ui/session.py` reading `sa_session` from `st.context.cookies` (strict regex validation) and emitting a zero-height cookie write/clear script (`Path=/; SameSite=Lax; Max-Age=...` + `; Secure` on HTTPS). No tokens are stored in `localStorage`, `sessionStorage`, or URL query parameters.
+  - Restores authenticated sessions across browser refreshes and new tabs, atomically rotates tokens older than 24h (`FOR UPDATE`), and keeps active sessions signed in during transient DB/network errors with a warning banner (only logs out on explicit revocation/expiry or unconfigured DB).
+  - Added `_sa_just_logged_out` flag so immediate post-logout render displays `"You have been signed out safely."` instead of an expiry notice.
+- **Top-right profile dropdown menu (`ui/layout.py`):**
+  - Replaced the static top-right username badge with a pill-styled **`st.popover`** dropdown menu (closes on outside click, works on desktop, mobile Desktop-site, and mobile) showing avatar header + **`My Profile`** (account info dialog with role, risk profile, UTC→IST dates), **`Settings`**, and **`Logout`** (confirmation dialog with `Cancel`, `Yes, log out`, and `Log out from all devices`, revoking server-side session(s), clearing state/cookie, and redirecting to login). Sidebar `Sign out` reuses the same confirmation dialog.
+- **Security audit & vulnerability fixes (`database.py`, `ui/auth.py`, `portfolio_data.py`, `portfolio_refresh.py`, `ui/data.py`, `ui/market_intelligence.py`, `.streamlit/config.toml`, `requirements.txt`, `.github/workflows/portfolio-refresh.yml`):**
+  - **Auth & brute-force:** Added server-side sliding-window login/registration rate limiting (`is_auth_rate_limited`, `is_registration_rate_limited`, `record_auth_attempt` with hashed keys), `clear_on_submit=True` on auth forms, dummy bcrypt verification for unknown/oversized (>72-byte) passwords to equalize timing, and removed hardcoded `full_name="Nitesh Singh"` fallback in `init_database()`.
+  - **Input, upload & SSRF hardening:** Enforced 10 MB upload cap, ZIP-bomb guard (`<= 50` entries, `<= 50 MB` uncompressed), and `5,000`-row limit in `portfolio_data.py`. Added strict `^\d{1,10}$` validation for MFAPI scheme codes and strict symbol/period allowlists in `ui/data.py` & `portfolio_refresh.py`. Added `_VALID_NAV_ROUTES` allowlist in `dashboard.py` and hid raw exception text from watchlist save warnings.
+  - **Streamlit hardening & dependencies:** Enabled explicit `enableXsrfProtection = true`, `enableCORS = true`, `maxUploadSize = 10`, and `gatherUsageStats = false` in `.streamlit/config.toml`. Upgraded `curl-cffi` (`0.14.0 → 0.17.1`, fixes `GHSA-qw2m-4pqf-rmpp` SSRF) and `certifi` (`2025.11.12 → 2026.11.20`, fixes `GHSA-6q48-6c7w-9gw2` compromised CAs) in `.venv`, `requirements.txt`, and `.github/workflows/portfolio-refresh.yml`.
+
+### QA
+
+- `.venv/bin/python -m unittest tests.qa_market_check tests.qa_dashboard_check tests.qa_database_check tests.qa_portfolio_check` — passed, **66 tests** (added tests for non-destructive startup migrations, session create/validate/rotate/revoke lifecycle, hashed rate limiting, dummy-hash timing equalization, cookie session restoration + rotation, transient DB resilience, rate-limited login blocking, top-right popover + logout confirmation revocation, Virtual Portfolio fail-closed behavior, 10 MB/zip-bomb rejection, and invalid MFAPI scheme code rejection).
+- `.venv/bin/python -m py_compile *.py ui/*.py tests/*.py`, `tomllib` parse of `.streamlit/config.toml`, `ruby -ryaml` parse of `.github/workflows/portfolio-refresh.yml`, and `git --no-pager diff --check` — passed.
+- OSV.dev live dependency scan: confirmed `curl-cffi` and `certifi` advisories cleared; remaining finding is `pillow 13.0.0` (`GHSA-rr9w-vmjp-9cg9`, `ImageMath` DoS, no upstream fix, transitive from Streamlit, unused by StockAgent).
+- Headless browser QA (`http://localhost:8506`, temporary preview wrapper deleted afterward): verified login → full `page.reload()` stays logged in on Dashboard; top-right `Nitesh` popover shows `My Profile`, `Settings`, and `Logout`; `My Profile` dialog shows `@nitesh`, role, risk profile, and IST timestamps; `Settings` navigates cleanly; `Confirm logout` dialog opens with `Cancel`/`Yes, log out`/`Log out from all devices`; `Yes, log out` redirects to Login and subsequent `page.reload()` stays logged out; zero horizontal overflow/clipping at `1440×900`, `980×844` (mobile Desktop site), and `390×844`; zero console/runtime errors.
+
+### Unresolved and first next step
+
+- **Platform limitation (documented honestly):** Streamlit Community Cloud does not expose raw HTTP `Set-Cookie: ...; HttpOnly` or custom `CSP`/`HSTS` response headers to app Python code. The `sa_session` cookie uses `SameSite=Lax; Path=/` + `Secure` on HTTPS (opaque token, no `localStorage`), but lacks `HttpOnly` unless fronted by a reverse proxy or migrated to native OIDC.
+- **Residual transitive dependency risk:** `pillow 13.0.0` (`GHSA-rr9w-vmjp-9cg9`) has no upstream fix yet; StockAgent does not call `PIL.ImageMath`.
+- **Minor UI note:** Streamlit's `st.popover` remains open behind modals/after `Settings` click until dismissed outside.
+- **GitHub Actions `Portfolio refresh` (unchanged):** owner still needs to update `STOCKAGENT_USERNAME` secret in GitHub Settings > Secrets and variables > Actions to their 3–32 char `[a-z0-9._-]` login username.
+- First next step: after Streamlit Cloud redeploys `main`, sign in once on the hosted app, record a virtual trade, refresh the browser (confirming both login persistence and virtual holding persistence), and verify the top-right profile dropdown and logout confirmation flow.
 
 ## 2026-12-21 Virtual Portfolio Refresh prices button & NSE/BSE 2-minute quotes
 

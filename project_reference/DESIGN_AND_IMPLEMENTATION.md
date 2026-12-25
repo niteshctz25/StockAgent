@@ -1,13 +1,20 @@
 # StockAgent design and implementation reference
 
-Last updated: 2026-12-21
+Last updated: 2026-12-25
 
 This is the consolidated backup reference for future StockAgent sessions. It
 records the user's design direction, the current application state, the
 implementation already present, and the known next steps. Keep the root
 `IMPLEMENTATION_STATUS.md` synchronized with changes.
 
-> **2026-12-21 Redesign Update (authoritative):** Removed the redundant
+> **2026-12-25 Security, Persistence & Session Update (authoritative):**
+> - **Virtual Portfolio persistence fix:** Removed destructive `DELETE FROM virtual_transactions`/`virtual_positions` from `_apply_one_time_migrations()` (`database.py`, now non-destructive guard `preserve_virtual_portfolio_guard_2026_12_25`); hardened `_get_connection_pool()` with `check_connection`, `max_idle=300`, `reconnect_timeout=30`; removed all ephemeral `st.session_state.virtual_transactions` fallbacks in `ui/virtual_portfolio.py` so paper trading fails closed when PostgreSQL is unavailable.
+> - **Persistent sessions & profile menu:** Added additive `user_sessions`, `auth_attempts`, and `users.role` (`schema.sql`); added `ui/session.py` (`sa_session` cookie, SHA-256-hashed server tokens, 24h atomic rotation, transient DB resilience, zero `localStorage`/URL-param tokens); converted top-right user badge in `ui/layout.py` into an **`st.popover`** dropdown with **My Profile**, **Settings**, and **Logout** confirmation dialog (`Yes, log out` / `Log out from all devices`).
+> - **Security hardening:** Server-side brute-force rate limiting (`is_auth_rate_limited`, `is_registration_rate_limited`, `record_auth_attempt`), `clear_on_submit=True`, timing-safe dummy bcrypt verification, removed hardcoded `full_name="Nitesh Singh"` fallback, 10 MB / zip-bomb upload guard (`portfolio_data.py`), strict MFAPI numeric code + symbol/period allowlists (`ui/data.py`, `portfolio_refresh.py`), `.streamlit/config.toml` explicit XSRF/CORS/upload limits, and upgraded `curl-cffi>=0.15.0` (`0.17.1`) and `certifi>=2026.10.19` (`2026.11.20`).
+> - **Platform/residual notes:** Streamlit Community Cloud cannot set `HttpOnly` or custom `CSP`/`HSTS` headers from Python app code (`sa_session` sets `SameSite=Lax; Path=/` + `Secure` on HTTPS); `pillow 13.0.0` (`GHSA-rr9w-vmjp-9cg9`, transitive, unused) has no upstream fix; GitHub Actions `STOCKAGENT_USERNAME` secret still needs updating to the 3–32 char `[a-z0-9._-]` login username.
+> - **QA:** 66/66 unit tests, `py_compile`, `config.toml`, workflow YAML, `git diff --check`, OSV.dev scan, and live browser QA (`1440×900`, `980×844`, `390×844`, reload persistence + logout confirmation).
+
+> **2026-12-21 Redesign Update:** Removed the redundant
 > horizontal floating dock in `ui/layout.py`; added subtle CSS/SVG ambient
 > financial motion graphics (`prefers-reduced-motion` safe), intrinsic
 > `auto-fit` CSS grids fixing right-edge quote clipping, and mobile **Desktop
@@ -23,19 +30,13 @@ implementation already present, and the known next steps. Keep the root
 > expanders), bounded screener, and live NSE sector trends; Mutual Funds covers
 > 26/26 live-verified Direct Growth schemes (18 Equity + 4 Debt + 4 Hybrid)
 > with broad category filtering, risk badges, honest `"Check AMC / Groww"`
-> expense ratio label, NAV chart dialogs, and MFAPI search. Added
-> `app_migrations` (`schema.sql`), idempotent virtual-only migration
-> `clear_virtual_history_2026_12_21` and user-scoped
+> expense ratio label, NAV chart dialogs, and MFAPI search. Added user-scoped
 > `clear_virtual_portfolio(user_id)` (`database.py`), plus a clean empty state
 > card, confirmation popover, and uncached **`Refresh prices`** button
 > (`latest_prices_by_exchange` for NSE/BSE `.NS`/`.BO`, 2-min cache TTL,
-> `Price source` column, UTC→IST timestamp) in `ui/virtual_portfolio.py`. QA
-> passed: 56 unit tests, 120/120 live NSE sector tickers, 26/26 live MFAPI
-> matches, `py_compile`, `config.toml`, `git diff --check`, and browser visual
-> QA (`1440×900`, `980×844`, `390×844`, plus Defence detail flow).
-> Unresolved user action: GitHub Actions run `50858223740` connected to
-> PostgreSQL cleanly and failed only on `STOCKAGENT_USERNAME` secret format
-> (must be the 3–32 char `[a-z0-9._-]` login username).
+> `Price source` column, UTC→IST timestamp) in `ui/virtual_portfolio.py`.
+> (Note: the earlier destructive `clear_virtual_history_2026_12_21` startup
+> migration was **removed on 2026-12-25** to prevent data loss.)
 
 ## 1. Product and architecture
 
@@ -47,6 +48,7 @@ investment-intelligence application.
 | Streamlit entry point | `app.py` |
 | Root configuration and route dispatch | `dashboard.py` |
 | Login and account creation UI | `ui/auth.py` |
+| Persistent session cookie & logout helpers | `ui/session.py` |
 | Shared Streamlit shell and navigation | `ui/layout.py` |
 | Cached market-data access | `ui/data.py` |
 | Dashboard overview | `ui/dashboard_page.py` |

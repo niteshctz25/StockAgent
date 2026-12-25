@@ -2,13 +2,73 @@ import logging
 from datetime import datetime
 from html import escape
 
+import pandas as pd
 import streamlit as st
 
 from .constants import IST
 from .data import market_index_quotes
+from .session import flush_pending_cookie, perform_logout
 
 
-def render_shell() -> str:
+def _format_ist_dt(value) -> str:
+    if value is None or pd.isna(value):
+        return "—"
+    try:
+        ts = pd.Timestamp(value)
+        if ts.tzinfo is None:
+            ts = ts.tz_localize("UTC")
+        return f"{ts.tz_convert(IST):%d %b %Y, %I:%M %p IST}"
+    except Exception:
+        return "—"
+
+
+@st.dialog("My Profile")
+def _open_profile_dialog() -> None:
+    full_name = str(st.session_state.get("full_name", st.session_state.get("username", "Investor")))
+    username = str(st.session_state.get("username", ""))
+    risk = str(st.session_state.get("risk_profile", "MODERATE")).upper()
+    role = str(st.session_state.get("user_role", "USER")).upper()
+    initials = "".join(part[0] for part in full_name.split()[:2]).upper() or "SA"
+    st.markdown(
+        f"""
+        <div style="display:flex;align-items:center;gap:14px;padding:6px 0 14px;border-bottom:1px solid #e2e8f0;margin-bottom:14px">
+          <div class="avatar-circle" style="width:52px;height:52px;min-width:52px;font-size:18px">{escape(initials)}</div>
+          <div style="min-width:0">
+            <div style="font-size:18px;font-weight:800;color:#0f172a">{escape(full_name)}</div>
+            <div style="font-size:13px;color:#64748b">@{escape(username)} · {escape(role.title())}</div>
+          </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    c1, c2 = st.columns(2)
+    c1.metric("Risk profile", risk.title(), border=True)
+    c2.metric("Account role", role.title(), border=True)
+    st.caption(f"**Account created:** {_format_ist_dt(st.session_state.get('user_created_at'))}")
+    st.caption(f"**Last login:** {_format_ist_dt(st.session_state.get('user_last_login_at'))}")
+    st.caption(f"**Current session expires:** {_format_ist_dt(st.session_state.get('session_expires_at'))}")
+    if st.button("⚙️  Open Settings", key="profile_dlg_settings", type="primary", width="stretch"):
+        st.session_state["active_nav"] = "Settings"
+        st.rerun()
+
+
+@st.dialog("Confirm logout")
+def _open_logout_confirmation_dialog(stockagent_db) -> None:
+    st.write("Are you sure you want to log out of **StockAgent**?")
+    st.caption("Your saved portfolio and virtual holdings remain permanently stored in your account.")
+    col_cancel, col_confirm = st.columns(2)
+    with col_cancel:
+        if st.button("Cancel", key="logout_dlg_cancel", type="secondary", width="stretch"):
+            st.rerun()
+    with col_confirm:
+        if st.button("Yes, log out", key="logout_dlg_confirm", type="primary", width="stretch"):
+            perform_logout(stockagent_db, revoke_all=False)
+    if st.button("Log out from all devices", key="logout_dlg_all", type="secondary", width="stretch"):
+        perform_logout(stockagent_db, revoke_all=True)
+
+
+def render_shell(stockagent_db=None) -> str:
+    flush_pending_cookie()
     st.markdown("""
     <style>
     :root {
@@ -301,6 +361,22 @@ def render_shell() -> str:
     div[data-testid="stTextInput"] > div > div > input:focus {
       border-color: #0284c7 !important;
       box-shadow: 0 0 0 3px rgba(14,165,233,.16) !important;
+    }
+    .st-key-floating-topbar [data-testid="stPopover"] > button {
+      border-radius: 999px !important;
+      border: 1px solid #dbe4f0 !important;
+      background: #ffffff !important;
+      color: #0f172a !important;
+      font-weight: 650 !important;
+      min-height: 42px !important;
+      padding: 6px 14px !important;
+      box-shadow: 0 2px 8px rgba(15,23,42,.05) !important;
+      transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease !important;
+    }
+    .st-key-floating-topbar [data-testid="stPopover"] > button:hover {
+      border-color: #7dd3fc !important;
+      box-shadow: 0 6px 16px rgba(2,132,199,.14) !important;
+      transform: translateY(-1px) !important;
     }
     .profile-badge { height:42px; display:flex; align-items:center; justify-content:flex-end; gap:10px; white-space:nowrap; overflow:hidden; }
     .avatar-circle { width:36px; height:36px; min-width:36px; border-radius:50%; background:var(--navy-grad); color:#fff; display:inline-flex; align-items:center; justify-content:center; font-size:13px; font-weight:700; box-shadow:0 4px 12px rgba(11,31,58,.28); }
@@ -659,7 +735,7 @@ def render_shell() -> str:
     escaped_display_name = escape(display_name)
     avatar_initials = "".join(part[0] for part in display_name.split()[:2]).upper() or "SA"
     with st.container(key="floating-topbar"):
-        top_col1, top_col2 = st.columns([3.2, 1.6], vertical_alignment="center")
+        top_col1, top_col2 = st.columns([3.0, 1.8], vertical_alignment="center")
         with top_col1:
             st.text_input(
                 "Search",
@@ -669,12 +745,30 @@ def render_shell() -> str:
                 on_change=_submit_global_search,
             )
         with top_col2:
-            st.markdown(f"""
-                <div class="profile-badge">
-                    <div class="avatar-circle">{escape(avatar_initials)}</div>
-                    <span class="user-name">{escaped_display_name}</span>
-                </div>
-            """, unsafe_allow_html=True)
+            short_display = display_name.split()[0] if display_name.strip() else "Account"
+            username_text = str(st.session_state.get("username", ""))
+            risk_text = str(st.session_state.get("risk_profile", "MODERATE")).title()
+            with st.popover(f":material/account_circle:  {short_display}", width="stretch"):
+                st.markdown(
+                    f"""
+                    <div style="display:flex;align-items:center;gap:10px;padding:2px 0 10px;border-bottom:1px solid #e2e8f0;margin-bottom:8px">
+                      <div class="avatar-circle" style="width:36px;height:36px;min-width:36px;font-size:13px">{escape(avatar_initials)}</div>
+                      <div style="min-width:0">
+                        <div style="font-size:14px;font-weight:700;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{escaped_display_name}</div>
+                        <div style="font-size:11.5px;color:#64748b">@{escape(username_text)} · {escape(risk_text)}</div>
+                      </div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+                if st.button(":material/person:  My Profile", key="topbar_menu_profile", width="stretch"):
+                    _open_profile_dialog()
+                if st.button(":material/settings:  Settings", key="topbar_menu_settings", width="stretch"):
+                    st.session_state["active_nav"] = "Settings"
+                    st.rerun()
+                st.divider()
+                if st.button(":material/logout:  Logout", key="topbar_menu_logout", type="secondary", width="stretch"):
+                    _open_logout_confirmation_dialog(stockagent_db)
 
     st.markdown(f"""
     <div class="hero">
@@ -762,31 +856,7 @@ def render_shell() -> str:
 
         st.divider()
         st.caption("Refresh prices and AI reports from My Portfolio.")
-        if st.button(":material/logout: Sign out", width="stretch"):
-            for session_key in (
-                "user_id",
-                "authenticated",
-                "username",
-                "full_name",
-                "risk_profile",
-                "active_nav",
-                "mi_active_tab",
-                "selected_sector",
-                "sector_analysis_cache",
-                "sector_analysis_timestamps",
-                "global_market_search",
-                "screener_search",
-                "screener_scan_result",
-                "screener_scan_details",
-                "portfolio_refresh_notice",
-                "virtual_trade_notice",
-                "virtual_price_notice",
-                "virtual_fresh_quotes",
-                "virtual_fresh_quotes_at",
-                "virtual_last_auto_analysis",
-                "virtual_transactions",
-            ):
-                st.session_state.pop(session_key, None)
-            st.rerun()
+        if st.button(":material/logout: Sign out", key="sidebar_sign_out", width="stretch"):
+            _open_logout_confirmation_dialog(stockagent_db)
 
     return st.session_state.active_nav

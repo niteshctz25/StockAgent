@@ -56,6 +56,6 @@ jobs:
         with:
           python-version: "3.14"
       - name: Install refresh dependencies
-        run: python -m pip install pandas==2.3.3 numpy==2.5.5 yfinance==0.2.66 requests "psycopg[binary,pool]" python-dotenv bcrypt
+        run: python -m pip install pandas==2.3.3 numpy==2.5.5 yfinance==0.2.66 "curl-cffi>=0.15.0" "certifi>=2026.10.19" requests "psycopg[binary,pool]" python-dotenv bcrypt
       - name: Run portfolio refresh
         run: python morning_refresh.py

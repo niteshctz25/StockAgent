@@ -198,8 +198,11 @@ class DatabasePersistenceTests(unittest.TestCase):
             min_size=1,
             max_size=5,
             timeout=10,
+            max_idle=300,
+            reconnect_timeout=30,
             kwargs={"autocommit": True},
             open=False,
+            check=factory.check_connection,
         )
         pool.open.assert_called_once_with(wait=False)
 
@@ -321,7 +324,7 @@ class DatabasePersistenceTests(unittest.TestCase):
         self.assertNotIn("watchlist", sql_text)
         self.assertTrue(connection.committed)
 
-    def test_one_time_migration_clears_virtual_only_and_is_idempotent(self):
+    def test_startup_migration_never_deletes_virtual_portfolio_data(self):
         class _MigrationConn(_Connection):
             def __init__(self, applied=False):
                 super().__init__()
@@ -335,16 +338,127 @@ class DatabasePersistenceTests(unittest.TestCase):
 
         first_conn = _MigrationConn(applied=False)
         database._apply_one_time_migrations(first_conn)
-        first_sql = "\n".join(c[0] for c in first_conn.calls)
-        self.assertIn("DELETE FROM virtual_transactions", first_sql)
-        self.assertIn("DELETE FROM virtual_positions", first_sql)
-        self.assertIn("INSERT INTO app_migrations", first_sql)
-        self.assertNotIn("portfolio_imports", first_sql)
+        first_sql = "\n".join(c[0] for c in first_conn.calls).upper()
+        self.assertNotIn("DELETE FROM", first_sql)
+        self.assertNotIn("TRUNCATE", first_sql)
+        self.assertNotIn("DROP TABLE", first_sql)
+        self.assertIn("INSERT INTO APP_MIGRATIONS", first_sql)
 
         second_conn = _MigrationConn(applied=True)
         database._apply_one_time_migrations(second_conn)
-        second_sql = "\n".join(c[0] for c in second_conn.calls)
-        self.assertNotIn("DELETE FROM virtual_transactions", second_sql)
+        self.assertEqual(len(second_conn.calls), 1)
+
+    def test_create_validate_rotate_and_revoke_user_session(self):
+        from datetime import datetime, timedelta, timezone
+
+        class _SessionConn(_Connection):
+            def execute(self, query, params=()):
+                self.calls.append((query, params))
+                if "INSERT INTO user_sessions" in query:
+                    return _Result(("new-session-id", datetime.now(timezone.utc) + timedelta(days=14)))
+                if "FROM user_sessions s" in query:
+                    now_utc = datetime.now(timezone.utc)
+                    return _Result((
+                        "sess-1",
+                        self.user_id_val,
+                        now_utc - timedelta(hours=30),
+                        now_utc - timedelta(hours=2),
+                        now_utc + timedelta(days=10),
+                        "nitesh",
+                        "Nitesh",
+                        "MODERATE",
+                        "USER",
+                        now_utc - timedelta(days=20),
+                        now_utc - timedelta(hours=2),
+                    ))
+                if "SELECT id::text, user_id::text" in query:
+                    return _Result(("sess-1", self.user_id_val))
+                return _Result(rowcount=1)
+
+        conn = _SessionConn()
+        conn.user_id_val = self.user_id
+        with (
+            patch.object(database, "database_url", return_value="postgresql://test"),
+            patch.object(database, "connect", return_value=conn),
+        ):
+            created = database.create_user_session(self.user_id, user_agent="Mozilla/5.0")
+            raw_token = created["token"]
+            self.assertGreaterEqual(len(raw_token), 32)
+            # Only SHA-256 hex digest is passed to PostgreSQL, never the raw token
+            insert_params = next(c[1] for c in conn.calls if "INSERT INTO user_sessions" in c[0])
+            self.assertNotEqual(insert_params[1], raw_token)
+            self.assertEqual(len(insert_params[1]), 64)
+
+            validated = database.validate_user_session(raw_token)
+            self.assertIsNotNone(validated)
+            self.assertEqual(validated["user_id"], self.user_id)
+            self.assertTrue(validated["should_rotate"])
+            self.assertEqual(validated["profile"]["username"], "nitesh")
+
+            rotated = database.rotate_user_session(raw_token, user_agent="Mozilla/5.0")
+            self.assertIsNotNone(rotated)
+            self.assertNotEqual(rotated["token"], raw_token)
+            self.assertTrue(any("FOR UPDATE" in c[0] for c in conn.calls))
+
+            self.assertTrue(database.revoke_user_session(rotated["token"]))
+            self.assertEqual(database.revoke_all_user_sessions(self.user_id), 1)
+            self.assertIsNone(database.validate_user_session("short"))
+
+    def test_auth_rate_limiting_and_hashed_keys(self):
+        class _RateConn(_Connection):
+            def __init__(self, count_val=0):
+                super().__init__()
+                self.count_val = count_val
+
+            def execute(self, query, params=()):
+                self.calls.append((query, params))
+                if "SELECT COUNT(*)" in query:
+                    return _Result((self.count_val,))
+                return _Result()
+
+        with (
+            patch.object(database, "database_url", return_value="postgresql://test"),
+            patch.object(database, "connect", return_value=_RateConn(count_val=5)),
+        ):
+            self.assertTrue(database.is_auth_rate_limited("nitesh", "203.0.113.10"))
+
+        with (
+            patch.object(database, "database_url", return_value="postgresql://test"),
+            patch.object(database, "connect", return_value=_RateConn(count_val=1)),
+        ):
+            self.assertFalse(database.is_auth_rate_limited("nitesh", "203.0.113.10"))
+
+        rec_conn = _RateConn()
+        with (
+            patch.object(database, "database_url", return_value="postgresql://test"),
+            patch.object(database, "connect", return_value=rec_conn),
+        ):
+            database.record_auth_attempt("nitesh", "203.0.113.10", succeeded=True)
+        sql_text = "\n".join(c[0] for c in rec_conn.calls)
+        # Never touches portfolio or virtual tables
+        self.assertNotIn("virtual_", sql_text)
+        self.assertNotIn("portfolio_", sql_text)
+        # Never persists raw username or IP address
+        params_flat = [str(p) for _, params in rec_conn.calls for p in params]
+        self.assertNotIn("nitesh", params_flat)
+        self.assertNotIn("203.0.113.10", params_flat)
+
+    def test_authenticate_user_equalizes_unknown_and_oversized_password(self):
+        class _NoUserConn(_Connection):
+            def execute(self, query, params=()):
+                self.calls.append((query, params))
+                return _Result(None)
+
+        with (
+            patch.object(database, "database_url", return_value="postgresql://test"),
+            patch.object(database, "connect", return_value=_NoUserConn()),
+            patch.object(database, "verify_password", return_value=False) as verify_fn,
+            patch.object(database, "_dummy_password_hash", return_value="$2b$12$dummy"),
+        ):
+            self.assertIsNone(database.authenticate_user("unknown_user", "secret123456"))
+            self.assertEqual(verify_fn.call_count, 1)
+            self.assertIsNone(database.authenticate_user("nitesh", "x" * 80))
+            self.assertEqual(verify_fn.call_count, 2)
 
 
 if __name__ == "__main__":

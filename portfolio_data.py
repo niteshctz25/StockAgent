@@ -43,15 +43,47 @@ def _column_map(row: Sequence[Any]) -> dict[str, int]:
     return result
 
 
+_MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
+_MAX_XLSX_ENTRIES = 50
+_MAX_XLSX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024  # 50 MB
+_MAX_PARSED_ROWS = 5000
+
+
 def _read_sheets(file_bytes: bytes, filename: str) -> dict[str, pd.DataFrame]:
+    import zipfile
+
     if not isinstance(file_bytes, bytes) or not file_bytes:
         raise ValueError("The uploaded portfolio file is empty.")
-    suffix = filename.lower().rsplit(".", 1)[-1] if "." in filename else ""
+    if len(file_bytes) > _MAX_UPLOAD_BYTES:
+        raise ValueError("The uploaded portfolio file exceeds the 10 MB limit.")
+    safe_name = str(filename or "").strip()
+    suffix = safe_name.lower().rsplit(".", 1)[-1] if "." in safe_name else ""
     if suffix == "csv":
-        return {filename: pd.read_csv(io.BytesIO(file_bytes), header=None, dtype=object)}
+        frame = pd.read_csv(
+            io.BytesIO(file_bytes), header=None, dtype=object, nrows=_MAX_PARSED_ROWS + 1
+        )
+        if len(frame) > _MAX_PARSED_ROWS:
+            raise ValueError(f"CSV upload exceeds the maximum of {_MAX_PARSED_ROWS} rows.")
+        return {safe_name: frame}
     if suffix != "xlsx":
         raise ValueError("Upload a Groww CSV or XLSX export.")
-    return pd.read_excel(io.BytesIO(file_bytes), sheet_name=None, header=None, dtype=object)
+    try:
+        with zipfile.ZipFile(io.BytesIO(file_bytes)) as archive:
+            infos = archive.infolist()
+            if len(infos) > _MAX_XLSX_ENTRIES:
+                raise ValueError("The uploaded Excel archive contains too many entries.")
+            total_uncompressed = sum(info.file_size for info in infos)
+            if total_uncompressed > _MAX_XLSX_UNCOMPRESSED_BYTES:
+                raise ValueError("The uploaded Excel file expands beyond the safe size limit.")
+    except zipfile.BadZipFile as exc:
+        raise ValueError("The uploaded Excel file is corrupted or invalid.") from exc
+    sheets = pd.read_excel(
+        io.BytesIO(file_bytes), sheet_name=None, header=None, dtype=object, nrows=_MAX_PARSED_ROWS + 1
+    )
+    for sheet_name, frame in sheets.items():
+        if len(frame) > _MAX_PARSED_ROWS:
+            raise ValueError(f"Sheet '{sheet_name}' exceeds the maximum of {_MAX_PARSED_ROWS} rows.")
+    return sheets
 
 
 def _find_table(

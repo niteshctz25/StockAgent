@@ -442,6 +442,31 @@ class PortfolioImportTests(unittest.TestCase):
         )
         self.assertIsNone(matched)
 
+    def test_upload_rejects_oversized_and_malformed_archives(self):
+        import zipfile
+
+        oversized = b"x" * (10 * 1024 * 1024 + 1)
+        with self.assertRaisesRegex(ValueError, "10 MB"):
+            parse_groww_export(oversized, "huge.xlsx")
+
+        # Corrupted non-zip bytes pretending to be xlsx
+        with self.assertRaisesRegex(ValueError, "corrupted or invalid"):
+            parse_groww_export(b"not a zip archive", "bad.xlsx")
+
+        # Zip archive exceeding safe entry count
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            for idx in range(55):
+                zf.writestr(f"xl/f{idx}.xml", "<x/>")
+        with self.assertRaisesRegex(ValueError, "too many"):
+            parse_groww_export(buf.getvalue(), "bomb.xlsx")
+
+    def test_mutual_fund_nav_rejects_non_numeric_scheme_code(self):
+        with patch("portfolio_refresh.requests.get") as get_fn:
+            with self.assertRaisesRegex(ValueError, "scheme code"):
+                portfolio_refresh._mutual_fund_nav("123/../../evil")
+        get_fn.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

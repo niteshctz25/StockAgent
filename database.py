@@ -1,11 +1,13 @@
 import atexit
+import hashlib
 import math
 import os
 import re
+import secrets
 import threading
 import uuid
 from contextlib import contextmanager
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Iterable, Iterator
@@ -115,14 +117,20 @@ def _get_connection_pool() -> ConnectionPool:
             _connection_pool.close()
             _connection_pool = None
         if _connection_pool is None:
-            _connection_pool = ConnectionPool(
-                conninfo=url,
-                min_size=1,
-                max_size=5,
-                timeout=10,
-                kwargs={"autocommit": True},
-                open=False,
-            )
+            pool_kwargs: dict[str, Any] = {
+                "conninfo": url,
+                "min_size": 1,
+                "max_size": 5,
+                "timeout": 10,
+                "max_idle": 300,
+                "reconnect_timeout": 30,
+                "kwargs": {"autocommit": True},
+                "open": False,
+            }
+            check_fn = getattr(ConnectionPool, "check_connection", None)
+            if callable(check_fn):
+                pool_kwargs["check"] = check_fn
+            _connection_pool = ConnectionPool(**pool_kwargs)
             _connection_pool.open(wait=False)
             _connection_pool_url = url
         return _connection_pool
@@ -139,16 +147,18 @@ def connect(autocommit: bool = True) -> Iterator[Any]:
 
 
 def _apply_one_time_migrations(conn) -> None:
-    migration_key = "clear_virtual_history_2026_12_21"
+    """Apply safe, strictly non-destructive forward migrations.
+
+    IMPORTANT: Never delete or reset user portfolio or virtual trading data
+    during startup migrations. Keep historical records intact permanently.
+    """
+    migration_key = "preserve_virtual_portfolio_guard_2026_12_25"
     already_applied = conn.execute(
         "SELECT 1 FROM app_migrations WHERE migration_key = %s",
         (migration_key,),
     ).fetchone()
     if already_applied:
         return
-    # Only clear paper-trading history; never touch real holdings, market data, or analysis.
-    conn.execute("DELETE FROM virtual_transactions")
-    conn.execute("DELETE FROM virtual_positions")
     conn.execute(
         "INSERT INTO app_migrations (migration_key) VALUES (%s) ON CONFLICT DO NOTHING",
         (migration_key,),
@@ -166,7 +176,17 @@ def init_database() -> None:
     default_username = os.getenv("APP_USERNAME", "").strip()
     default_password = os.getenv("APP_PASSWORD", "")
     if default_username and default_password:
-        get_or_create_user(default_username, full_name="Nitesh Singh", app_password=default_password)
+        get_or_create_user(default_username, full_name=default_username, app_password=default_password)
+
+
+_DUMMY_PASSWORD_HASH: str | None = None
+
+
+def _dummy_password_hash() -> str:
+    global _DUMMY_PASSWORD_HASH
+    if _DUMMY_PASSWORD_HASH is None:
+        _DUMMY_PASSWORD_HASH = hash_password(secrets.token_urlsafe(24))
+    return _DUMMY_PASSWORD_HASH
 
 
 def hash_password(password: str) -> str:
@@ -205,14 +225,21 @@ def get_or_create_user(username: str, full_name: str = "", email: str = "", app_
 
 
 def authenticate_user(username: str, password: str) -> str | None:
-    if not database_url() or not username.strip() or not password:
+    clean_username = str(username or "").strip().lower()
+    if not database_url() or not clean_username or not password:
+        return None
+    if len(password.encode("utf-8")) > 72:
+        # Prevent oversized bcrypt input issues while still verifying in constant-ish time
+        verify_password("invalid-oversized-placeholder", _dummy_password_hash())
         return None
     with connect() as conn:
         row = conn.execute(
             "SELECT user_id::text, password_hash FROM users WHERE lower(username) = %s",
-            (username.strip().lower(),),
+            (clean_username,),
         ).fetchone()
     if not row:
+        # Equalize response timing to reduce username enumeration risk
+        verify_password(password, _dummy_password_hash())
         return None
     user_id, password_hash = row
     return user_id if verify_password(password, password_hash) else None
@@ -255,12 +282,12 @@ def register_user(username: str, full_name: str, password: str) -> str:
         raise ValueError("That username is already registered.") from exc
 
 
-def get_user_profile(user_id: str) -> dict[str, str] | None:
+def get_user_profile(user_id: str) -> dict[str, Any] | None:
     user_id = _validated_user_id(user_id)
     with connect() as conn:
         row = conn.execute(
             """
-            SELECT username, full_name, risk_profile
+            SELECT username, full_name, risk_profile, role, created_at, last_login_at
             FROM users
             WHERE user_id = %s::uuid
             """,
@@ -272,6 +299,9 @@ def get_user_profile(user_id: str) -> dict[str, str] | None:
         "username": row[0],
         "full_name": row[1] or row[0],
         "risk_profile": row[2],
+        "role": row[3] if len(row) > 3 and row[3] else "USER",
+        "created_at": row[4] if len(row) > 4 else None,
+        "last_login_at": row[5] if len(row) > 5 else None,
     }
 
 
@@ -1205,3 +1235,305 @@ def clear_virtual_portfolio(user_id: str) -> dict[str, int]:
             "transactions_deleted": int(tx_res.rowcount or 0),
             "positions_deleted": int(pos_res.rowcount or 0),
         }
+
+
+def session_ttl_days() -> int:
+    raw = os.getenv("SESSION_TTL_DAYS", "14").strip()
+    try:
+        days = int(raw)
+    except ValueError:
+        days = 14
+    return max(1, min(30, days))
+
+
+def _hash_session_token(raw_token: str) -> str | None:
+    token = str(raw_token or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", token):
+        return None
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _hash_rate_key(prefix: str, value: str) -> str:
+    clean = str(value or "").strip().lower()
+    if not clean:
+        return ""
+    return hashlib.sha256(f"{prefix}:{clean}".encode("utf-8")).hexdigest()
+
+
+def create_user_session(
+    user_id: str,
+    user_agent: str = "",
+    ttl_days: int | None = None,
+) -> dict[str, Any]:
+    """Create a persistent server-side session storing only the SHA-256 token hash."""
+    user_id = _validated_user_id(user_id)
+    effective_days = max(1, min(30, int(ttl_days if ttl_days is not None else session_ttl_days())))
+    raw_token = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+    ua_hash = _hash_rate_key("ua", user_agent[:500]) if user_agent else None
+    expires_at = datetime.now(timezone.utc) + timedelta(days=effective_days)
+    with connect(autocommit=False) as conn:
+        row = conn.execute(
+            """
+            INSERT INTO user_sessions (user_id, token_hash, expires_at, user_agent_hash)
+            VALUES (%s::uuid, %s, %s, %s)
+            RETURNING id::text, expires_at
+            """,
+            (user_id, token_hash, expires_at, ua_hash),
+        ).fetchone()
+    return {
+        "session_id": row[0],
+        "token": raw_token,
+        "expires_at": row[1],
+        "max_age_seconds": effective_days * 86400,
+    }
+
+
+def validate_user_session(
+    raw_token: str,
+    *,
+    touch: bool = True,
+    rotate_after_hours: int = 24,
+) -> dict[str, Any] | None:
+    """Validate an opaque session token against active PostgreSQL sessions."""
+    token_hash = _hash_session_token(raw_token)
+    if not token_hash or not database_url():
+        return None
+    with connect(autocommit=False) as conn:
+        row = conn.execute(
+            """
+            SELECT s.id::text, s.user_id::text, s.created_at, s.last_seen_at, s.expires_at,
+                   u.username, u.full_name, u.risk_profile, u.role, u.created_at, u.last_login_at
+            FROM user_sessions s
+            JOIN users u ON u.user_id = s.user_id
+            WHERE s.token_hash = %s
+              AND s.revoked_at IS NULL
+              AND s.expires_at > now()
+            """,
+            (token_hash,),
+        ).fetchone()
+        if not row:
+            return None
+        session_id, user_id, created_at, last_seen_at, expires_at = row[:5]
+        now_utc = datetime.now(timezone.utc)
+        last_seen_dt = last_seen_at
+        if last_seen_dt is not None and last_seen_dt.tzinfo is None:
+            last_seen_dt = last_seen_dt.replace(tzinfo=timezone.utc)
+        if touch and (last_seen_dt is None or (now_utc - last_seen_dt) > timedelta(minutes=15)):
+            conn.execute(
+                "UPDATE user_sessions SET last_seen_at = now() WHERE id = %s::uuid",
+                (session_id,),
+            )
+        created_dt = created_at
+        if created_dt is not None and created_dt.tzinfo is None:
+            created_dt = created_dt.replace(tzinfo=timezone.utc)
+        should_rotate = bool(
+            created_dt is not None and (now_utc - created_dt) >= timedelta(hours=rotate_after_hours)
+        )
+        return {
+            "session_id": session_id,
+            "user_id": user_id,
+            "created_at": created_at,
+            "last_seen_at": last_seen_at,
+            "expires_at": expires_at,
+            "should_rotate": should_rotate,
+            "profile": {
+                "username": row[5],
+                "full_name": row[6] or row[5],
+                "risk_profile": row[7],
+                "role": row[8] or "USER",
+                "created_at": row[9],
+                "last_login_at": row[10],
+            },
+        }
+
+
+def rotate_user_session(
+    old_raw_token: str,
+    user_agent: str = "",
+    ttl_days: int | None = None,
+) -> dict[str, Any] | None:
+    """Atomically revoke an aging session token and issue a fresh replacement token."""
+    old_hash = _hash_session_token(old_raw_token)
+    if not old_hash or not database_url():
+        return None
+    effective_days = max(1, min(30, int(ttl_days if ttl_days is not None else session_ttl_days())))
+    new_raw = secrets.token_urlsafe(32)
+    new_hash = hashlib.sha256(new_raw.encode("utf-8")).hexdigest()
+    ua_hash = _hash_rate_key("ua", user_agent[:500]) if user_agent else None
+    expires_at = datetime.now(timezone.utc) + timedelta(days=effective_days)
+    with connect(autocommit=False) as conn:
+        old_row = conn.execute(
+            """
+            SELECT id::text, user_id::text
+            FROM user_sessions
+            WHERE token_hash = %s
+              AND revoked_at IS NULL
+              AND expires_at > now()
+            FOR UPDATE
+            """,
+            (old_hash,),
+        ).fetchone()
+        if not old_row:
+            return None
+        old_id, user_id = old_row
+        conn.execute(
+            "UPDATE user_sessions SET revoked_at = now() WHERE id = %s::uuid",
+            (old_id,),
+        )
+        new_row = conn.execute(
+            """
+            INSERT INTO user_sessions (user_id, token_hash, expires_at, user_agent_hash)
+            VALUES (%s::uuid, %s, %s, %s)
+            RETURNING id::text, expires_at
+            """,
+            (user_id, new_hash, expires_at, ua_hash),
+        ).fetchone()
+    return {
+        "session_id": new_row[0],
+        "user_id": user_id,
+        "token": new_raw,
+        "expires_at": new_row[1],
+        "max_age_seconds": effective_days * 86400,
+    }
+
+
+def revoke_user_session(raw_token: str) -> bool:
+    """Revoke one active server-side session token."""
+    token_hash = _hash_session_token(raw_token)
+    if not token_hash or not database_url():
+        return False
+    with connect() as conn:
+        res = conn.execute(
+            """
+            UPDATE user_sessions
+            SET revoked_at = now()
+            WHERE token_hash = %s AND revoked_at IS NULL
+            """,
+            (token_hash,),
+        )
+    return bool(res.rowcount)
+
+
+def revoke_all_user_sessions(user_id: str) -> int:
+    """Revoke all active server-side sessions for the given authenticated user."""
+    user_id = _validated_user_id(user_id)
+    with connect() as conn:
+        res = conn.execute(
+            """
+            UPDATE user_sessions
+            SET revoked_at = now()
+            WHERE user_id = %s::uuid AND revoked_at IS NULL
+            """,
+            (user_id,),
+        )
+    return int(res.rowcount or 0)
+
+
+def is_auth_rate_limited(
+    username: str,
+    client_ip: str = "",
+    *,
+    max_user_failures: int = 5,
+    max_ip_failures: int = 15,
+    window_minutes: int = 15,
+) -> bool:
+    """Return True if recent failed sign-in attempts exceed the sliding-window limit."""
+    if not database_url():
+        return False
+    user_key = _hash_rate_key("login_user", username)
+    ip_key = _hash_rate_key("login_ip", client_ip)
+    cutoff = datetime.now(timezone.utc) - timedelta(minutes=window_minutes)
+    with connect() as conn:
+        if user_key:
+            row = conn.execute(
+                """
+                SELECT COUNT(*)
+                FROM auth_attempts
+                WHERE attempt_key = %s AND succeeded = FALSE AND attempted_at >= %s
+                """,
+                (user_key, cutoff),
+            ).fetchone()
+            if row and int(row[0] or 0) >= max_user_failures:
+                return True
+        if ip_key:
+            row = conn.execute(
+                """
+                SELECT COUNT(*)
+                FROM auth_attempts
+                WHERE attempt_key = %s AND succeeded = FALSE AND attempted_at >= %s
+                """,
+                (ip_key, cutoff),
+            ).fetchone()
+            if row and int(row[0] or 0) >= max_ip_failures:
+                return True
+    return False
+
+
+def is_registration_rate_limited(
+    client_ip: str = "",
+    *,
+    max_registrations: int = 5,
+    window_minutes: int = 60,
+) -> bool:
+    """Limit rapid account creation attempts from the same IP hash."""
+    if not database_url() or not client_ip:
+        return False
+    ip_key = _hash_rate_key("reg_ip", client_ip)
+    cutoff = datetime.now(timezone.utc) - timedelta(minutes=window_minutes)
+    with connect() as conn:
+        row = conn.execute(
+            """
+            SELECT COUNT(*)
+            FROM auth_attempts
+            WHERE attempt_key = %s AND attempted_at >= %s
+            """,
+            (ip_key, cutoff),
+        ).fetchone()
+    return bool(row and int(row[0] or 0) >= max_registrations)
+
+
+def record_auth_attempt(
+    username: str,
+    client_ip: str = "",
+    *,
+    succeeded: bool = False,
+    action: str = "LOGIN",
+) -> None:
+    """Record hashed login/registration rate-limit events without storing raw PII."""
+    if not database_url():
+        return
+    keys: list[str] = []
+    if action == "REGISTER":
+        ip_key = _hash_rate_key("reg_ip", client_ip)
+        if ip_key:
+            keys.append(ip_key)
+    else:
+        user_key = _hash_rate_key("login_user", username)
+        ip_key = _hash_rate_key("login_ip", client_ip)
+        if user_key:
+            keys.append(user_key)
+        if ip_key:
+            keys.append(ip_key)
+    if not keys:
+        return
+    with connect(autocommit=False) as conn:
+        for key in keys:
+            conn.execute(
+                "INSERT INTO auth_attempts (attempt_key, succeeded) VALUES (%s, %s)",
+                (key, bool(succeeded)),
+            )
+        # On successful login, reset recent failure count for that username only
+        if action == "LOGIN" and succeeded and username:
+            user_key = _hash_rate_key("login_user", username)
+            if user_key:
+                conn.execute(
+                    "DELETE FROM auth_attempts WHERE attempt_key = %s AND succeeded = FALSE",
+                    (user_key,),
+                )
+        # Opportunistically prune only expired auth_attempts older than 7 days
+        prune_cutoff = datetime.now(timezone.utc) - timedelta(days=7)
+        conn.execute(
+            "DELETE FROM auth_attempts WHERE attempted_at < %s",
+            (prune_cutoff,),
+        )

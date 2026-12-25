@@ -19,39 +19,37 @@ architecture, security, QA, or known gaps change. Update the design sections
 when the UI/design changes, and keep this index current when the backup contents
 change.
 
-Latest handoff (2026-12-21): completed the investment dashboard redesign on top
-of the existing Streamlit/Python/PostgreSQL stack (Framer Motion omitted per
-stack constraint). Removed the redundant horizontal floating dock, fixed
-right-edge quote clipping with intrinsic `auto-fit` CSS grids, added subtle
-CSS/SVG ambient financial motion graphics (`prefers-reduced-motion` safe), and
-added mobile **Desktop site** mode (`980px`) and touch ergonomics. Split Market
-Intelligence into two completely independent tab cards: **Stocks** (Top 10 cards
-with SVG monograms, live INR market caps, KPIs, and `@st.dialog` 6-month
-candlestick modals; 12 clickable Sector cards × 10 verified NSE stocks each
-(`115` unique tickers) with inline Top 10 12-factor analysis view, jump
-dropdown, batched `quick_quote_table()`, and Top 5 preview expanders; bounded
-screener; NSE sector trends) and **Mutual Funds** (26/26 live-verified Direct
-Growth schemes across Equity/Debt/Hybrid, risk badges, `"Check AMC / Groww"`
-expense ratio label, NAV dialogs, and MFAPI search). Added `app_migrations` +
-one-time idempotent virtual-only history clear migration
-(`clear_virtual_history_2026_12_21`), user-scoped `clear_virtual_portfolio()`,
-and a clean empty state card + uncached **`Refresh prices`** button
-(NSE/BSE `.NS`/`.BO`, 2-min cache TTL, `Price source` column, IST timestamp)
-in `../ui/virtual_portfolio.py`. QA passed: 56 unit tests, 120/120 live NSE
-sector tickers, 26/26 live MFAPI matches, `py_compile`, `config.toml` parse,
-`git diff --check`, and browser visual QA (`1440×900`, `980×844` mobile Desktop
-site, `390×844`, plus clickable Defence sector detail flow). Remaining hosted
-action: update `STOCKAGENT_USERNAME` GitHub Actions secret to the 3–32 char
-`[a-z0-9._-]` login username (run `50858223740` connected to PostgreSQL
-cleanly and stopped on username format). See `DESIGN_AND_IMPLEMENTATION.md` and
+Latest handoff (2026-12-25): completed full security audit, Virtual Portfolio
+data-loss fix (removed destructive `DELETE FROM virtual_*` startup migration,
+hardened connection pool with `check_connection`, disabled ephemeral local
+session-state fallback so Virtual Portfolio fails closed without PostgreSQL),
+persistent login across browser refreshes (`user_sessions` + `auth_attempts` +
+`users.role` in `../schema.sql`, new `../ui/session.py` opaque `sa_session`
+cookie with SHA-256 server hashes, 24h rotation, transient DB resilience),
+top-right account `st.popover` dropdown (**My Profile**, **Settings**, and
+**Logout** confirmation dialog revoking server session(s)), server-side rate
+limiting, timing-safe auth, 10 MB/zip-bomb upload caps, strict MFAPI/symbol
+allowlists, `.streamlit/config.toml` explicit XSRF/CORS/upload settings, and
+`curl-cffi>=0.15.0` (`0.17.1`) + `certifi>=2026.10.19` (`2026.11.20`) upgrades.
+QA passed: 66/66 unit tests, `py_compile`, `config.toml`, workflow YAML,
+`git diff --check`, OSV.dev scan, and live browser QA (`1440×900`, `980×844`,
+`390×844`). Residual/platform notes: Streamlit Cloud cannot attach `HttpOnly`
+or custom CSP/HSTS headers from Python app code; `pillow 13.0.0`
+(`GHSA-rr9w-vmjp-9cg9`) is transitive/unused with no upstream fix;
+`STOCKAGENT_USERNAME` GitHub Actions secret still needs updating to the 3–32
+char `[a-z0-9._-]` login username. See `DESIGN_AND_IMPLEMENTATION.md` and
 `../IMPLEMENTATION_STATUS.md` for details.
+
+Prior handoff (2026-12-21): completed dashboard redesign (independent Stocks &
+Mutual Funds tabs, 12×10 clickable Sector cards, 26/26 live-verified Direct
+Growth MFs, Virtual Portfolio empty state + `Refresh prices` button).
 
 ## Current root sources
 
 - Entry point: `../app.py`
 - Route coordinator: `../dashboard.py`
-- Streamlit UI package: `../ui/` (auth, layout, data, dashboard, portfolio,
-  market intelligence, and virtual portfolio)
+- Streamlit UI package: `../ui/` (auth, session, layout, data, dashboard,
+  portfolio, market intelligence, and virtual portfolio)
 - Database access: `../database.py`
 - PostgreSQL schema: `../schema.sql`
 - Portfolio parsing and AI payload validation: `../portfolio_data.py`
